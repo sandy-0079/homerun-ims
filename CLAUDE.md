@@ -332,6 +332,8 @@ Two facts worth carrying even when you are nowhere near the engine:
     `invoiceSyncStatus.at` vs `.publishedAt` trap (`.at` is stamped on failures too) and
     the `autoAtFor` provenance bug. **The fix is never a better threshold — it is a
     single-writer field.** Report a shared field; assert on an owned one.
+- **Nightly also pushes PO targets to the checkout API (#46, `src/poTargetsPush.js`)**: live,
+  non-fatal, status `params/poTargetsPushStatus`. ⚠ A ninth store FAILS it until `PARTNER_DS` widens.
 
 ---
 
@@ -459,6 +461,7 @@ which numbers are taken.
 | 41 | Split-shipment invoices (from 09-24) | **decided 2026-10-08: build** the order-line merge; spec + build plan in Open Work |
 | 44 | `sync-invoices` `writeRow` swallows Supabase errors | a silent cursor-clear failure on 2026-11-08 left a stale cursor; its `merge_unsafe` refusal turned the digest red on good data |
 | 45 | Hyderabad (HYDS01) follow-ups | rollout steps, `SYNC_GROUPS`/`PULL_GROUPS` at cron time, PO freshness gate + Zoho "HYD Purchase" before the Engine flip |
+| 46 | PO-targets push rollout | preprod → **Shopify SKU-match gate** → prod, fresh token |
 | — | *Later, not urgent* | IMS reads the canonical stored result instead of recomputing client-side |
 
 
@@ -472,7 +475,7 @@ one reason: **the numbers are stable IDs that appear in commit messages and PRs,
 are never renumbered or reused** — and an index that left the file with the entries would
 let the next feature silently reuse a taken number.
 
-**Highest used: 45. `33` was never used (a gap, not a free slot, leave it). Next: 46.**
+**Highest used: 46. `33` was never used (a gap, not a free slot, leave it). Next: 47.**
 
 | # | what | shipped | live documentation |
 |---|---|---|---|
@@ -521,6 +524,7 @@ let the next feature silently reuse a taken number.
 | 43 | A failed Upload Data save is silent (floors lost 2026-10-12) | **open** | Open Work § |
 | 44 | `sync-invoices` `writeRow` swallows Supabase errors (digest red 2026-11-08) | **open** | Open Work § |
 | 45 | Hyderabad (HYDS01 Pati) follow-ups | **open** | Open Work § · spec in `docs/superpowers/specs/` |
+| 46 | PO-targets push to checkout API | built 2026-12-05 · **off until env set** | root § Engine |
 
 
 ## Deferred

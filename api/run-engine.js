@@ -26,6 +26,11 @@
 // status row. It never touches `team_data`, exactly like `applyAndRun`. So it
 // cannot disturb stockData, poData, toData or the catalogue.
 //
+// ⚠ ONE OUTBOUND CALL (#46, 2026-12-05): in live mode, after both rows above are
+// written, it POSTs the PO targets to the checkout config API and records the
+// outcome in `params/poTargetsPushStatus`. Inert until Vercel has IMS_SYNC_TOKEN +
+// PO_TARGETS_BASE_URL; never fails the run. See src/poTargetsPush.js.
+//
 // ⚠ MODE DEFAULTS TO "dry". A live write needs an explicit `{"mode":"live"}`, and
 // the rollout order is dry -> shadow -> live. Same defaulting choice as
 // sync-sku-floors, for the same reason: this replaces a row wholesale.
@@ -38,11 +43,15 @@ import { runEngine } from "../src/engine/index.js";
 import { DEFAULT_PARAMS, DS_LIST, liveDsList } from "../src/engine/constants.js";
 import { loadParamConfigRows } from "../src/paramConfigRows.js";
 import { mergeCoreOverrides, buildToTargets, assessTargetsChange, buildInputsStamp } from "../src/toTargets.js";
+import { pushPoTargets } from "../src/poTargetsPush.js";
 import { computeInvValue } from "../src/invValue.js";
 
 const LIVE_ROW = "toTargets";
 const SHADOW_ROW = "toTargets_shadow";
 const STATUS_ROW = "engineRunStatus";
+// Single-writer: only the push below writes it. Kept OUT of engineRunStatus so the
+// push can never make a healthy engine run look failed, nor the reverse.
+const PUSH_STATUS_ROW = "poTargetsPushStatus";
 
 const env = (k) => process.env[k] || process.env[`VITE_${k}`] || "";
 
@@ -201,6 +210,29 @@ export default async function handler(req, res) {
       await save("params", row, { targets: built, refreshedAt: new Date().toISOString(), engineCommit, inputs, invValue });
       status.wroteTo = row;
       await save("params", STATUS_ROW, { ...status, at: new Date().toISOString() });
+
+      // ── PO targets → checkout config API (src/poTargetsPush.js) ──────────────
+      // LIVE ONLY, and only after toTargets + engineRunStatus are safely written, so
+      // nothing here can delay or undo them. Same gate as the toTargets write: a run
+      // that assessTargetsChange refused never reaches this line, so checkout cannot
+      // receive a night we judged unsafe for transfers. pushPoTargets never throws;
+      // the outer try is for the status save, and it must NOT fall through to the
+      // handler's catch, which would rewrite engineRunStatus as an exception.
+      // Not configured (no IMS_SYNC_TOKEN / PO_TARGETS_BASE_URL) → skipped, no call.
+      if (mode === "live") {
+        try {
+          const push = await pushPoTargets({
+            skuMaster, results: raw, coreOverrides: sbOverrides,
+            dsList: liveDsList(params),
+            env: { IMS_SYNC_TOKEN: process.env.IMS_SYNC_TOKEN, PO_TARGETS_BASE_URL: process.env.PO_TARGETS_BASE_URL },
+          });
+          status.poTargetsPush = { ok: push.ok, skipped: push.skipped ?? null, rows: push.rows ?? null, error: push.error ?? null };
+          if (!push.skipped) await save("params", PUSH_STATUS_ROW, { ...push, engineCommit, at: new Date().toISOString() });
+        } catch (e) {
+          console.error("run-engine: PO targets push failed (non-fatal):", e);
+          status.poTargetsPush = { ok: false, error: String(e) };
+        }
+      }
     }
 
     return res.status(200).json(status);

@@ -102,49 +102,83 @@ export const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
 const num = (v) => (Number.isFinite(v) ? v : 0);
 
 /**
- * Build the PO team CSV.
+ * The PO targets as plain rows — ONE per master SKU, in master order.
+ *
+ * ⚠ TWO CONSUMERS, ONE BUILDER. The PO team's CSV (below) and the nightly JSON push
+ * to HomeRun's checkout config API (`src/poTargetsPush.js`) both format these rows.
+ * Two copies of "which value goes in which store" would drift, and the drift would
+ * surface as the CSV and checkout routing disagreeing on the same SKU — the
+ * `toTargets.js` / `buildInvoiceCsv` lesson again.
+ *
+ * `inventorisedAtRaw` is the master value as stored (possibly blank or "Supplier");
+ * `inventorisedAt` carries the CSV's long-standing `|| "DC"` default. The push reads
+ * the RAW one, because for checkout a guessed DC-vs-DS is a routing decision, not a
+ * cosmetic default.
  *
  * @param {object}  skuMaster      { [sku]: { sku, name, category, status, inventorisedAt } }
  * @param {object}  results        engine output: { [sku]: { dc, stores } }
  * @param {object}  coreOverrides  { [sku]: { [ds]: {min,max} } } — DS-keyed only, no DC key
+ * @returns {Array<object>} rows; [] when there is no master
+ */
+export function buildPoTargetsRows({ skuMaster, results, coreOverrides, dsList = DS_LIST } = {}) {
+  const res = results || {};
+  const ovr = coreOverrides || {};
+  return Object.values(skuMaster || {}).map((s) => {
+    const r = res[s.sku];
+    const ds = {};
+    for (const code of dsList) {
+      const st = r?.stores?.[code];
+      // Manual overrides win only upward, matching the existing Tool Output DS button
+      // exactly — the two files must never disagree on the same store.
+      const ov = ovr[s.sku]?.[code];
+      const min = num(st?.min);
+      const max = num(st?.max);
+      ds[code] = ov ? { min: Math.max(min, num(ov.min)), max: Math.max(max, num(ov.max)) } : { min, max };
+    }
+    return {
+      itemName: s.name || s.sku,
+      inventorisedAt: s.inventorisedAt || "DC",
+      inventorisedAtRaw: s.inventorisedAt ?? "",
+      sku: s.sku,
+      category: s.category || "",
+      brand: s.brand || "",
+      status: normaliseStatus(s.status),
+      dcMin: num(r?.dc?.min),
+      dcMax: num(r?.dc?.max),
+      ds,
+      // `normalisePolicy` renders blank as "Yes", which is the engine's own reading,
+      // so the sheet and the targets beside them can never disagree.
+      purchase: normalisePolicy(s.purchase),
+      move: normalisePolicy(s.move),
+    };
+  });
+}
+
+/**
+ * Build the PO team CSV.
+ *
+ * Same arguments as `buildPoTargetsRows`.
  * @returns {string|null} CSV text, or null if there is nothing to write
  */
 export function buildPoTargetsCsv({ skuMaster, results, coreOverrides, dsList = DS_LIST } = {}) {
-  const master = skuMaster || {};
-  const res = results || {};
-  const ovr = coreOverrides || {};
-  const skus = Object.values(master);
-  if (!skus.length) return null;
+  const rows = buildPoTargetsRows({ skuMaster, results, coreOverrides, dsList });
+  if (!rows.length) return null;
   const headers = buildPoCsvHeaders(dsList);
 
-  const lines = skus.map((s) => {
-    const r = res[s.sku];
-    const dsCols = dsList.flatMap((ds) => {
-      const st = r?.stores?.[ds];
-      // Manual overrides win only upward, matching the existing Tool Output DS button
-      // exactly — the two files must never disagree on the same store.
-      const ov = ovr[s.sku]?.[ds];
-      const min = num(st?.min);
-      const max = num(st?.max);
-      return ov ? [Math.max(min, num(ov.min)), Math.max(max, num(ov.max))] : [min, max];
-    });
-    return [
-      q(s.name || s.sku),
-      q(s.inventorisedAt || "DC"),
-      q(s.sku),
-      q(s.category || ""),
-      q(s.brand || ""),
-      q(normaliseStatus(s.status)),
-      num(r?.dc?.min),
-      num(r?.dc?.max),
-      ...dsCols,
-      // Appended last — see PO_CSV_HEADERS. `normalisePolicy` renders blank as
-      // "Yes", which is the engine's own reading, so the sheet and the targets
-      // beside them can never disagree.
-      q(normalisePolicy(s.purchase)),
-      q(normalisePolicy(s.move)),
-    ].join(",");
-  });
+  const lines = rows.map((r) => [
+    q(r.itemName),
+    q(r.inventorisedAt),
+    q(r.sku),
+    q(r.category),
+    q(r.brand),
+    q(r.status),
+    r.dcMin,
+    r.dcMax,
+    ...dsList.flatMap((code) => [r.ds[code].min, r.ds[code].max]),
+    // Appended last — see PO_CSV_HEADERS.
+    q(r.purchase),
+    q(r.move),
+  ].join(","));
 
   return [headers.map(q).join(","), ...lines].join("\n");
 }
