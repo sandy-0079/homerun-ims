@@ -18,6 +18,36 @@ Closed items move to `docs/CHANGELOG-ARCHIVE.md`, "Closed open-work items".
 
 Items are listed in priority order, not numeric order (IDs: see above).
 
+### 47. Bangalore Apply can publish `DEFAULT_PARAMS` after a failed params read (prod hit 2026-12-09)
+**Incident, 2026-12-09 IST:** a teammate uploaded SKU Floors (20:26) and Ceilings (20:32), then
+Apply & Re-run (20:43). The tab's params were the **code defaults**, so Apply wrote them to
+`params/global`: all 11 `categoryStrategies` → `{}`, `overallPeriod` 45→90, `newDSFloorTopN` 250→150,
+`newDSList` → `DS04/05/07/08`, Asian Paints lead time, `recencyWt` and `baseMinDays` lost. Network Max
+**−₹1.38Cr (−11.6%)**; the TO tool served those targets 20:43–20:57.
+- **Mechanism (App.jsx load effect, ~line 1673):** `loadFromSupabase` returns `null` on ANY error →
+  falls back to localStorage `params` → if that is empty too, state stays at its `useState(DEFAULT_PARAMS)`
+  initial value. No error is shown, and Apply saves whatever is in state. ↩ Reset restores
+  `savedParams`, not defaults, so nothing else in the UI produces a default-only `params/global`.
+- **The guard already exists — for Hyderabad only.** `hydReadFailed` blocks Hyderabad's Apply
+  (`src/hyd/hydApply.js`, `applyDisabled` in `HydShell.jsx`). Bangalore passes no `applyDisabled`, and
+  the **Upload Data** Apply (`UploadDataTab.jsx`, gated only on `modelDirty`) has no equivalent at all.
+- **`params/paramsBackup` cannot undo this.** It is written with the NEW params in the same click, so the
+  bad Apply overwrote the backup too. Recovery came from the pre-incident localStorage copy in another
+  browser's Chrome LevelDB, verified by an engine replay matching the 06:15 `engineRunStatus.invValue` to
+  0.04%. Not a plan, just luck.
+- **Fix (not started):**
+  1. Track a `paramsReadFailed` flag in the load effect (the read failed AND no LS fallback, or keep it
+     simple: the read failed at all) and pass `applyDisabled` to **both** Bangalore Apply buttons
+     (Logic Tweaker and Upload Data), with a banner saying "Settings could not be loaded — reload before
+     applying". Mirror `hydReadFailed`; don't invent a second pattern.
+  2. Make `paramsBackup` a real restore point: write the **previous** `params/global` (read fresh before
+     the write) to it, or keep the last N. Today it is a copy of what was just written.
+  3. Consider a sanity refusal in `applyAndRun`: refuse if `categoryStrategies` is empty when the stored
+     row has entries. It is cheap, and empty strategies is never an intended state for Bangalore.
+- Tests first: a load where `loadFromSupabase("params","global")` returns null must leave both Apply
+  buttons disabled.
+- **⚠ Interim habit:** before any Apply, Logic Tweaker must show the 11 category strategies filled in.
+
 ### 19. The Zoho export locale is still `DD/MM/YYYY` — the documented rollback is unusable
 Measured again 2026-08-03: all rows. The date guard correctly refuses it (see the 2026-07-29 outage), so
 **the manual-CSV override — the fallback every rollback plan in this file points at — cannot currently be
