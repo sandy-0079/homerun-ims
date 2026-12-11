@@ -18,6 +18,22 @@ Closed items move to `docs/CHANGELOG-ARCHIVE.md`, "Closed open-work items".
 
 Items are listed in priority order, not numeric order (IDs: see above).
 
+### 48. OS stock source follow-ups (switched 2026-12-11)
+Stock for DC + DS01–DS04 + DS06–DS08 has come from the internal stock tool since 2026-12-11 19:35 IST
+(`sync-stock` + `_shared/osStock.ts`, crons in migration `20261211000001`). Open:
+1. **Service account.** `OS_STOCK_USER`/`OS_STOCK_PASS` hold the owner's personal login; the password
+   also sits in `~/stock-sync/stock_cron.sh` on the owner's laptop. Swap both for a read-only service
+   account, and rotate the owner's password.
+2. **DS05 → OS** once its cycle count completes (~end Dec 2026): add `DS05` to `OS_BRANCHES`, move it
+   into `stock-sync-1`'s body, retire `stock-sync-2`.
+3. **Browser pull groups.** `SYNC_GROUPS` (Stock Health) and `PULL_GROUPS` (homerun-to) still pace five
+   Zoho-era pairs 90 s apart (~6 min) though OS pairs return in seconds. Works; could be one OS call
+   plus DS05.
+4. **Negative OS stock** (233 rows on day one) is floored to 0 by every reader, so those stores get a
+   full refill. Expected to fall as cycle counts settle; watch it.
+5. A published API doc (`/inv/ops/ledger`) exposed an `X-API-Key`; unpublished 2026-12-11 — confirm the
+   key was rotated.
+
 ### 47. Bangalore Apply can publish `DEFAULT_PARAMS` after a failed params read (prod hit 2026-12-09)
 **Incident, 2026-12-09 IST:** a teammate uploaded SKU Floors (20:26) and Ceilings (20:32), then
 Apply & Re-run (20:43). The tab's params were the **code defaults**, so Apply wrote them to

@@ -197,6 +197,7 @@ Run the check after editing any of them — it proves nothing was lost against t
 - All uploads auto-save to Supabase `team_data` immediately.
 - Model refresh: upload → Apply & Re-run Model → results pushed to Supabase → all users see new Min/Max.
 - Stock Health: synced hourly via two separate Edge Functions:
+  - **⚠ Since 2026-12-11 stock for DC + every Bangalore DS except DS05 comes from the internal stock tool (OS), not Zoho** — same `stockData` shape, so Stock Health and the TO tool read it unchanged; DS05 + HYDS01 stay Zoho. Details in `supabase/functions/CLAUDE.md`.
   - `sync-stock`: stock only (inventorysummary). Parameterised by branch pair — called by 3 staggered cron jobs. Writes `stockData` + `stockDataAccounting` via branch-level deep merge (not full replace — other functions' branch data must be preserved). Uses `stockUploadedAtPerDS` for cooldown.
   - `sync-orders`: PO + TO only. Single cron at :35 UTC. Writes `poData`, `toData`, `_poCache`, `_toCache`, `_transferredTodayCache`, `ordersUploadedAt` (its own cooldown key).
   - Both functions do a **fresh read immediately before writing** to prevent race condition from parallel runs.
@@ -440,6 +441,7 @@ which numbers are taken.
 
 | # | open item | one-line |
 |---|---|---|
+| 48 | OS stock source follow-ups | service account for the OS login (owner's personal login today), DS05 → OS at month end, simplify the browser pull groups |
 | 47 | Bangalore Apply publishes `DEFAULT_PARAMS` after a failed params read | **hit prod 2026-12-09** (−₹1.38Cr Max); Hyderabad has the guard, Bangalore none; `paramsBackup` is written post-Apply so it cannot undo it |
 | 19 | Zoho export locale still `DD/MM/YYYY` | the documented rollback path is unusable until a Zoho *setting* changes; not code |
 | 8 | DC calc for PCT + Fixed Unit Floor | 639 SKUs understocked; ⚠ **looks fixed and is not** — the adjacent floored and network paths got `Σ DS Min`, this branch did not |
@@ -476,7 +478,7 @@ one reason: **the numbers are stable IDs that appear in commit messages and PRs,
 are never renumbered or reused** — and an index that left the file with the entries would
 let the next feature silently reuse a taken number.
 
-**Highest used: 47. `33` was never used (a gap, not a free slot, leave it). Next: 48.**
+**Highest used: 48. `33` was never used (a gap, not a free slot, leave it). Next: 49.**
 
 | # | what | shipped | live documentation |
 |---|---|---|---|
@@ -526,7 +528,8 @@ let the next feature silently reuse a taken number.
 | 44 | `sync-invoices` `writeRow` swallows Supabase errors (digest red 2026-11-08) | **open** | Open Work § |
 | 45 | Hyderabad (HYDS01 Pati) follow-ups | **open** | Open Work § · spec in `docs/superpowers/specs/` |
 | 46 | PO-targets push to checkout API | built 2026-12-05 · **off until env set** | root § Engine |
-| 47 | Bangalore Apply after a failed params read (defaults hit prod 2026-12-09) | **open** | Open Work § |
+| 47 | Bangalore Apply after a failed params read (defaults hit prod 2026-12-09) | **open** (S1 plan written, parked) | Open Work § · spec + plan in `docs/superpowers/` |
+| 48 | Stock from the internal stock tool (OS) for all but DS05 | **LIVE 2026-12-11** · follow-ups open | `supabase/functions/CLAUDE.md` Data sources · Open Work §
 
 
 ## Deferred

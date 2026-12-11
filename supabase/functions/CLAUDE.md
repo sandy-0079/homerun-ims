@@ -26,7 +26,25 @@ rule, and validate-at-the-boundary. Read it too — it loads automatically.
 
 > **Zoho migration 2026-07-06:** all sync now hits the **Zoho Inventory API** (`/inventory/v1/`, org `60075214606`) — the old Zoho Books org (60044091518) is retired. Same response shapes, same `rule` filter, same custom fields. Credentials live in Supabase secrets (`ZOHO_CLIENT_ID/SECRET/REFRESH_TOKEN/ORG_ID`, scope `ZohoInventory.fullaccess.all`).
 
-- **Stock:** Zoho Inventory Summary report per branch (7 branches × ~10 pages). Stored as `stockData[sku][ds] = { stock_on_hand, available_for_sale, in_transit }`. Zoho field mapping: `stock_on_hand` ← `quantity_available`, `available_for_sale` ← `quantity_available_for_sale`, `in_transit` ← `quantity_in_transit`.
+- **⚠⚠ STOCK SOURCE CHANGED 2026-12-11: the internal stock tool ("OS") is the source of truth for
+  DC + DS01–DS04 + DS06–DS08. Only DS05 and HYDS01 still come from Zoho.** Owner decision: OS reflects
+  completed cycle counts; DS05 moves to OS once its count finishes (~end Dec 2026). `sync-stock` routes
+  `OS_BRANCHES` (`_shared/osStock.ts`) to `GET https://api.home-run.co/ims/api/v1/inv/dashboard/stock
+  ?location=<DC01|DSxx>&limit=500&cursor=…` (login `POST hr-auth…/api/v1/oauth/token/member`, member
+  login in secrets `OS_STOCK_USER`/`OS_STOCK_PASS`, currently the owner's personal login — swap for a
+  service account, Open Work #48). Written in the **same shape** as Zoho so every reader is unchanged:
+  `stock_on_hand` ← `cs`, `available_for_sale` ← `cs − committed`, `in_transit` ← `max(0, in_transit)`;
+  physical = accounting (DC included). Without `location=` the endpoint SUMS all locations.
+  - **An OS location is a complete snapshot:** a SKU OS does not list there has its old branch entry
+    **dropped** on write, never left at a stale Zoho value.
+  - **Negative `cs` is stored as-is** (233 rows on day one — opening balances vs cycle counts). Every
+    reader floors it: TO tool `clamp0`, Stock Health `Math.max(0, …)`. A store at −2 is treated as empty.
+  - **All-or-nothing:** an OS location returning < 1,000 rows (`OS_MIN_ROWS`; live 2,366–2,938) or any
+    HTTP error throws, so nothing is written and the last good stock stays.
+  - OS has **no Zoho rate limit**: all eight in one invocation, ~14 s. The browser pull groups
+    (`SYNC_GROUPS`, TO tool `PULL_GROUPS`) are unchanged and still work; their OS pairs just return fast.
+  - ⚠ The Zoho token is now warmed only when a Zoho branch is requested.
+- **Stock (Zoho branches — DS05, HYDS01 since 2026-12-11):** Zoho Inventory Summary report per branch (~10 pages). Stored as `stockData[sku][ds] = { stock_on_hand, available_for_sale, in_transit }`. Zoho field mapping: `stock_on_hand` ← `quantity_available`, `available_for_sale` ← `quantity_available_for_sale`, `in_transit` ← `quantity_in_transit`.
 - **PO:** Replenishment POs (open + pending_approval + partially_billed, last 12 days). Incremental via `_poCache`. Stored as `poData[ds][sku] = { qty, received, po_date, status, delivery, po_number, po_id }`.
 - **TO:** Transfer Orders from DC. Two fetches per sync:
   - Active (draft + in_transit, last 3 days): incremental via `_toCache`. Priority: in_transit > draft; latest date/last_modified wins within same status. 3 days = 3× buffer over the 24h TO lifecycle (draft ~midnight, transferred ~noon next day).
@@ -329,11 +347,12 @@ still gated and empty would have been wasted requests; DS08 got one the day it w
   sharing a minute WITHIN THE SAME HOUR** (the floors, engine and digest slots reuse free minutes at
   hours 23, 00 and 01) — verify with
   `select jobname, schedule from cron.job order by jobname;`:
-  - `stock-sync-1` at `:35 UTC` (:05 IST) → DC + DS01
-  - `stock-sync-2` at `:38 UTC` (:08 IST) → DS02 + DS03
-  - `stock-sync-3` at `:41 UTC` (:11 IST) → DS04 + DS05
-  - `stock-sync-4` at `:44 UTC` (:14 IST) → DS06 + DS07 (since 2026-09-18)
-  - `stock-sync-5` at `:47 UTC` (:17 IST) → DS08 + HYDS01 (since 2026-11-12)
+  - **Since 2026-12-11 (migration `20261211000001`, rollback written in it):**
+  - `stock-sync-1` at `:35 UTC` (:05 IST) → **OS**: DC, DS01–DS04, DS06–DS08 in one call
+  - `stock-sync-2` at `:38 UTC` (:08 IST) → DS05 (Zoho)
+  - `stock-sync-5` at `:47 UTC` (:17 IST) → HYDS01 (Zoho)
+  - `stock-sync-3` (:41) and `stock-sync-4` (:44) **retired**; before 2026-12-11 the five slots were
+    DC+DS01 · DS02+DS03 · DS04+DS05 · DS06+DS07 · DS08+HYDS01, all Zoho.
   - `orders-sync-hourly` at `:50 UTC` (:20 IST) → PO + TO (different Zoho endpoints, separate rate limit bucket). Moved from :35 on 2026-07-08 (migration `20260708000001`) — at :35 it collided with stock-sync-1's `team_data/global` write (statement timeout left DC+DS01 74m stale).
   - `catalogue-sync-earlier` at `25,55 16,17 * * *` UTC + `catalogue-sync-nightly` at `25 18 * * *`
     → five attempts, 21:55–23:55 IST (migrations `20260730000001` + `20260729000002`)
