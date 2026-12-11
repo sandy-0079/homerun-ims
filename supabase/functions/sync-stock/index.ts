@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { getZohoToken } from '../_shared/zohoToken.ts'
 import { zohoFetchWithRetry } from '../_shared/zohoClient.ts'
 import { resolveBranches, EXPLICIT_ONLY } from '../_shared/stockBranches.ts'
+import { OS_BRANCHES, osLogin, fetchOsBranch } from '../_shared/osStock.ts'
 
 // ─── Branch ID → DS mapping (Zoho Inventory org 60075214606) ─────────────────
 const BRANCHES: Record<string, string> = {
@@ -214,7 +215,21 @@ Deno.serve(async (req) => {
     // 4. Warm the shared token cache once, so the parallel branch fetches below
     //    all cache-hit (no mint stampede). Each fetch re-reads the cache and
     //    self-heals on a 401 via zohoFetchWithRetry.
-    await getZohoToken(supabase)
+    //    Skipped when every requested branch reads from the internal stock tool (OS).
+    const zohoBranches = branchesToSync.filter(ds => !OS_BRANCHES.has(ds))
+    const osBranches   = branchesToSync.filter(ds => OS_BRANCHES.has(ds))
+    if (zohoBranches.length) await getZohoToken(supabase)
+
+    // ── OS branches (2026-12-11): the internal stock tool is the source of truth for DC +
+    //    every Bangalore DS except DS05. One login, all locations in parallel (~2s each).
+    //    Same shape as Zoho; physical = accounting. Any failure throws → nothing written.
+    let osResults: Array<{ ds: string; physical: Record<string, any>; accounting: Record<string, any> }> = []
+    if (osBranches.length) {
+      const osToken = await osLogin(fetch as any, Deno.env.get('OS_STOCK_USER') ?? '', Deno.env.get('OS_STOCK_PASS') ?? '')
+      osResults = await Promise.all(osBranches.map(ds =>
+        fetchOsBranch(fetch as any, osToken, ds).then(stock => ({ ds, physical: stock, accounting: stock }))))
+      console.log(`OS stock: ${osResults.map(r => `${r.ds}=${Object.keys(r.physical).length}`).join(', ')}`)
+    }
 
     // ── Fetch both modes for each requested branch, 2 branches in parallel ────
     // 4 concurrent Zoho calls at a time — stays under Zoho's inventorysummary
@@ -224,7 +239,19 @@ Deno.serve(async (req) => {
     const newStockDataAccting: Record<string, Record<string, any>> = {}
     const newStockUploadedAt:  Record<string, string>              = {}
 
-    const branchEntries = branchesToSync.map(ds => [ds, BRANCHES[ds]] as [string, string])
+    for (const { ds, physical, accounting } of osResults) {
+      for (const [sku, vals] of Object.entries(physical)) {
+        if (!newStockData[sku]) newStockData[sku] = {}
+        newStockData[sku][ds] = vals
+      }
+      for (const [sku, vals] of Object.entries(accounting)) {
+        if (!newStockDataAccting[sku]) newStockDataAccting[sku] = {}
+        newStockDataAccting[sku][ds] = vals
+      }
+      newStockUploadedAt[ds] = nowIso
+    }
+
+    const branchEntries = zohoBranches.map(ds => [ds, BRANCHES[ds]] as [string, string])
     for (let i = 0; i < branchEntries.length; i += 2) {
       const group = branchEntries.slice(i, i + 2)
       console.log(`Fetching stock: ${group.map(([ds]) => ds).join(', ')}...`)
@@ -266,6 +293,19 @@ Deno.serve(async (req) => {
     const mergedStockDataAccting: Record<string, any> = { ...existingStockAcct }
     for (const [sku, branches] of Object.entries(newStockDataAccting)) {
       mergedStockDataAccting[sku] = { ...(existingStockAcct[sku] ?? {}), ...branches }
+    }
+
+    // OS branches are a COMPLETE snapshot: a SKU OS does not list at a location has no stock
+    // there, so drop any older (Zoho-era) entry for that branch instead of letting it linger.
+    for (const { ds } of osResults) {
+      for (const target of [mergedStockData, mergedStockDataAccting]) {
+        for (const sku of Object.keys(target)) {
+          if (target[sku]?.[ds] !== undefined && newStockData[sku]?.[ds] === undefined) {
+            const { [ds]: _dropped, ...rest } = target[sku]
+            target[sku] = rest
+          }
+        }
+      }
     }
 
     const merged = {
