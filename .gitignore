@@ -29,3 +29,4 @@ dist-ssr
 validation-out/
 .playwright-mcp/
 supabase/.temp/
+.vercel
