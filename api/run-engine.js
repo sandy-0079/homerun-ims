@@ -69,8 +69,12 @@ export default async function handler(req, res) {
   }
 
   const url = env("SUPABASE_URL");
-  const key = env("SUPABASE_ANON_KEY");
-  if (!url || !key) return res.status(500).json({ ok: false, error: "SUPABASE_URL / SUPABASE_ANON_KEY not configured" });
+  // Server key first: since the 2026-12-14 lockdown, team_data/params refuse the anon
+  // role, so the anon fallback only works while those tables are still open.
+  // ⚠ Read process.env directly — never via env(), whose VITE_ fallback would invite
+  // someone to set VITE_SUPABASE_SERVICE_ROLE_KEY, which Vite ships to every browser.
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || env("SUPABASE_ANON_KEY");
+  if (!url || !key) return res.status(500).json({ ok: false, error: "SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY not configured" });
 
   const B = `${url.replace(/\/$/, "")}/rest/v1`;
   const H = { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
