@@ -530,6 +530,16 @@ The TO tool itself is a separate repo (`~/Documents/GitHub/homerun-to`, authorit
 Zoho transfer orders. It is the only **write** path into Zoho in this project, so its
 failure modes are ops-visible immediately.
 
+**⚠ TO ACCESS ALLOWLIST — since 2026-12-15 (#49).** IMS sign-up is self-serve for any `@home-run.co`
+address and the TO tool shares those accounts, so a session no longer implies "may raise TOs". After the
+existing sign-in check, `create-to` requires `app_metadata.to_access === true` (`_shared/toAccess.ts`,
+tested) and otherwise returns **403** "This account doesn't have TO access…" before touching Zoho.
+Verified live: unflagged → 403, flagged + empty body → 400 (validation), anon → 401. The 12 accounts that
+existed on 2026-12-15 were flagged. **Grant:** admin API `GET` the user, then
+`PUT /auth/v1/admin/users/{id}` with the FULL `app_metadata` plus `"to_access": true` (keep
+`provider`/`providers` — read-merge-write). `app_metadata` is service-key-only; users cannot set it.
+`sync-stock` ("Pull fresh stock") is deliberately NOT gated.
+
 **Grouped TOs — DEPLOYED 2026-11-04, `create-to` v15 → v16** (`f477de9`; anon → 401 and
 preflight 200 re-verified). The TO tool now raises a DS's restock as up to three TOs a day
 (Bags / Ply / Bin Items, or All groups). Two server changes, nothing else:
@@ -627,6 +637,10 @@ trace). Non-draft responses are auto-deleted in the same invocation. SKU→item_
 ---
 
 ## Supabase row inventory
+
+> ⚠ **Who can read these rows (since 2026-12-14/15, #49):** the service key, or a signed-in confirmed
+> `@home-run.co` user. The anon key gets **an empty list** (RLS `staff_only_<table>` → `public.has_access()`).
+> Every function here uses the service key and is unaffected; read-only checks must too.
 
 Which rows exist, who owns each, and which are the only surviving copy of something. Most
 of these are written by the syncs in this directory; the two-row `team_data` separation

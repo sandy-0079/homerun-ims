@@ -103,6 +103,24 @@ Run the check after editing any of them — it proves nothing was lost against t
 | Supabase Anon Key | eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJneXVwbnJvZ2tidWdzYWR3bHllIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI3NzgzMzgsImV4cCI6MjA4ODM1NDMzOH0.sbZh8CbmW7hhpiUCg5OoS7hQzHaNqExkaAlACEqJ9sc |
 | Admin Password | IMSAdmin123 |
 
+> ⚠⚠ **ACCESS — SINCE 2026-12-14/15 THE ANON KEY READS NOTHING (#49).** `team_data`, `params` and
+> `overrides` allow only a signed-in, confirmed `@home-run.co` user (RLS `staff_only_<table>` →
+> `public.has_access()`). **An anon read returns an empty list, not an error** — so any script or check still
+> on the anon key silently sees "no data". Diagnostics: use the service key, fetched at run time and never
+> printed: `supabase projects api-keys --project-ref rgyupnrogkbugsadwlye -o json | jq -r '.[]|select(.name=="service_role").api_key'`.
+> - **IMS sign-in** (`src/auth.jsx`, `src/SignIn.jsx`; owner's playbook, same as Sales & Margin): email +
+>   password, "Email me a sign-in link" for first-timers, required password set. Accounts are shared with the
+>   TO tool. The 🔐 Admin button is unchanged (still a browser-side password).
+> - **Sign-up hook** `public.hook_staff_signup_only` refuses accounts outside `@home-run.co` (project-wide).
+> - **TO access is separate:** `create-to` requires `app_metadata.to_access === true` — see
+>   `supabase/functions/CLAUDE.md` § create-to for how to grant it.
+> - Auth settings (Brevo SMTP, 60 emails/h, redirect URLs, min password 8) live in the Supabase dashboard,
+>   changed by the owner. ⚠ **Never change `site_url`** (`http://localhost:3000`); IMS links rely on the
+>   Redirect URL list.
+> - `api/run-engine.js` reads `SUPABASE_SERVICE_ROLE_KEY` (Vercel, server-only). ⚠ Never add a `VITE_` copy —
+>   Vite ships every `VITE_` var to the browser.
+> - Design: `docs/superpowers/specs/2026-12-15-ims-staff-signin-design.md`. Follow-ups: Open Work #50.
+
 > ⚠ **There is no staging.** `.env` `VITE_SUPABASE_URL` points at the production project, so
 > `npm run dev` on localhost **reads and writes prod**. Safe locally: browsing, uploading the pincode
 > map, changing any Logic Tweaker value (all local React state). Writes prod: **any Upload Data CSV**
@@ -424,7 +442,7 @@ In Transit = Zoho `quantity_in_transit` from the **stock** sync — not orders-s
 
 **Task 5 (freshness/readiness) shipped 2026-07-08:** the TO tool has an on-demand "Pull fresh stock"
 button that invokes this project's `sync-stock` sequentially per cron group (DC+DS01 → DS02+DS03 →
-DS04+DS05 → DS06) with the anon key — a pull updates the same `team_data/global` rows Stock Health
+DS04+DS05 → DS06) with the signed-in user's token — a pull updates the same `team_data/global` rows Stock Health
 reads. Supporting changes in this repo (deployed): `syncLock` in `sync-stock` + `orders-sync` moved
 :35→:50 (see sync architecture above). Task 6 (summary heatmap + Phase 2 Zoho write-back):
 see `homerun-to/CLAUDE.md`.
@@ -441,6 +459,7 @@ which numbers are taken.
 
 | # | open item | one-line |
 |---|---|---|
+| 50 | Access follow-ups | make the repo PUBLIC→private, IMS diagnostic scripts still on the anon key read EMPTY, retire `homerun-ims-v2`, browser-side admin password, Brevo DKIM |
 | 48 | OS stock source follow-ups | service account for the OS login (owner's personal login today), DS05 → OS at month end, simplify the browser pull groups |
 | 47 | Bangalore Apply publishes `DEFAULT_PARAMS` after a failed params read | **hit prod 2026-12-09** (−₹1.38Cr Max); Hyderabad has the guard, Bangalore none; `paramsBackup` is written post-Apply so it cannot undo it |
 | 19 | Zoho export locale still `DD/MM/YYYY` | the documented rollback path is unusable until a Zoho *setting* changes; not code |
@@ -478,7 +497,7 @@ one reason: **the numbers are stable IDs that appear in commit messages and PRs,
 are never renumbered or reused** — and an index that left the file with the entries would
 let the next feature silently reuse a taken number.
 
-**Highest used: 48. `33` was never used (a gap, not a free slot, leave it). Next: 49.**
+**Highest used: 50. `33` was never used (a gap, not a free slot, leave it). Next: 51.**
 
 | # | what | shipped | live documentation |
 |---|---|---|---|
@@ -530,6 +549,8 @@ let the next feature silently reuse a taken number.
 | 46 | PO-targets push to checkout API | built 2026-12-05 · **off until env set** | root § Engine |
 | 47 | Bangalore Apply after a failed params read (defaults hit prod 2026-12-09) | **open** (S1 plan written, parked) | Open Work § · spec + plan in `docs/superpowers/` |
 | 48 | Stock from the internal stock tool (OS) for all but DS05 | **LIVE 2026-12-11** · follow-ups open | `supabase/functions/CLAUDE.md` Data sources · Open Work §
+| 49 | Staff-only access: DB lockdown + IMS self-serve sign-in + TO access allowlist | **LIVE 2026-12-14/15** | root § Stack & Credentials · `supabase/functions/CLAUDE.md` § create-to · spec in `docs/superpowers/specs/` |
+| 50 | Access follow-ups | **open** | Open Work § |
 
 
 ## Deferred

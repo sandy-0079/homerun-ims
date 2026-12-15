@@ -18,6 +18,28 @@ Closed items move to `docs/CHANGELOG-ARCHIVE.md`, "Closed open-work items".
 
 Items are listed in priority order, not numeric order (IDs: see above).
 
+### 50. Access follow-ups (after the 2026-12-14/15 lockdown + staff sign-in, #49)
+Since #49 the anon key reads nothing from `team_data`/`params`/`overrides`; IMS has self-serve
+`@home-run.co` sign-in; `create-to` needs `app_metadata.to_access`. Open:
+1. **The GitHub repo `sandy-0079/homerun-ims` is PUBLIC.** Root `CLAUDE.md` holds the anon key (harmless
+   now) and the admin password. Make it private (owner's GitHub setting; Vercel deploys are unaffected).
+   Everything ever committed is already exposed, so also see 4.
+2. **⚠ IMS diagnostic scripts in `scripts/*.mjs` still read with the anon key and now get EMPTY results
+   rather than an error** — a check that reads nothing reports "nothing wrong". Move them to the service
+   key at run time (pattern: `homerun-to/scripts/build-binlocations.mjs`, which exits loudly without it).
+   The two TO refresh scripts were done 2026-12-15 (dry runs: 0 changes vs the sheet).
+3. **`homerun-ims-v2` (ims-v2-blue.vercel.app, last deployed ~June)** uses this database and now loads no
+   data. Old IMS code can overwrite current rows, so retire the Vercel project rather than revive it.
+4. **Admin password is checked in the browser** (`VITE_ADMIN_PASSWORD`, shipped in the bundle, also in
+   this public repo's history). Insiders only now, but any signed-in staff member can find it. Rotate it,
+   and eventually replace it with a role on the account (`app_metadata.ims_admin`, enforced by RLS on
+   writes).
+5. **Brevo DKIM for `home-run.co`.** Sign-in emails arrived in the Inbox on the 2026-12-15 test, but without
+   DKIM some mailboxes will send them to Spam (Sales & Margin saw this). Needs DNS records from whoever
+   manages the domain.
+6. **TO-tool view for unflagged users.** A self-signed-up user can open the TO tool and only fails at
+   Generate. Hiding it needs a small change in homerun-to (read `to_access` from the session).
+
 ### 48. OS stock source follow-ups (switched 2026-12-11)
 Stock for DC + DS01–DS04 + DS06–DS08 has come from the internal stock tool since 2026-12-11 19:35 IST
 (`sync-stock` + `_shared/osStock.ts`, crons in migration `20261211000001`). Open:
