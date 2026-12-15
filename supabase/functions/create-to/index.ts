@@ -5,6 +5,7 @@ import {
   splitParts, partReason, linesFingerprint, findCreatedParts, stampSnapshotParts, type CreatedPart,
 } from '../_shared/toSplit.ts'
 import { keepRecentDays } from '../_shared/snapshotRetention.ts'
+import { hasToAccess, NO_TO_ACCESS_MESSAGE } from '../_shared/toAccess.ts'
 
 // ─── create-to — creates Zoho Transfer Orders as DRAFTS, and nothing else ─────
 // Spec: homerun-to/docs/superpowers/specs/2026-07-10-task6b-draft-to-design.md
@@ -200,6 +201,11 @@ Deno.serve(async (req) => {
     const by = caller?.user?.email
     if (callerErr || !by) {
       return json({ ok: false, error: 'Sign in required — this endpoint needs a user session' }, 401)
+    }
+    // Since 2026-12-15 any @home-run.co address can create an account (IMS self-serve sign-in), so a session
+    // alone is not enough to raise Zoho TOs. Checked before anything touches Zoho.
+    if (!hasToAccess(caller.user)) {
+      return json({ ok: false, error: NO_TO_ACCESS_MESSAGE }, 403)
     }
 
     let body: Record<string, any> = {}

@@ -1,3 +1,4 @@
+import { AccountMenu } from "./SignIn.jsx";
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { supabase, loadFromSupabase, saveToSupabase, loadPayloadKey, READ_ONLY, blockedWrites } from "./supabase";
 import { loadParamConfigRows } from "./paramConfigRows";
@@ -2560,6 +2561,7 @@ const zeroSaleLists = useMemo(
           ?<button onClick={handleLogout} style={{...S.btn(false),fontSize:11,color:"#B91C1C",borderColor:"#FECACA"}}>🔓 Logout</button>
           :<button onClick={()=>setShowLoginModal(true)} style={{...S.btn(false),fontSize:11}}>🔐 Admin</button>
         }
+        <AccountMenu/>
       </div>
       <ReadOnlyBanner/>
 
