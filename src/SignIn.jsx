@@ -142,17 +142,24 @@ export function Gate({ children }) {
 }
 
 // Header account control: who is signed in + Sign out. Separate from the 🔐 Admin button, which is unchanged.
+// ⚠ The IMS header has overflowX:auto, which CLIPS any absolutely-positioned child that drops below its 44px
+// height — the menu opened invisibly. So the menu is position:fixed, placed from the button's on-screen rect.
 export function AccountMenu() {
   const { email, signOut } = useAuth();
-  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState(null); // null = closed; else { top, right } in viewport px
+  const toggle = (e) => {
+    if (pos) { setPos(null); return; }
+    const r = e.currentTarget.getBoundingClientRect();
+    setPos({ top: r.bottom + 6, right: Math.max(8, window.innerWidth - r.right) });
+  };
   return (
-    <div style={{ position: "relative", flexShrink: 0, marginLeft: 6 }}>
-      <button type="button" title={email ? `Signed in as ${email}` : "Account"} aria-label="Account" aria-expanded={open}
-        onClick={() => setOpen((o) => !o)} style={s.acctBtn}>👤</button>
-      {open && (
+    <div style={{ flexShrink: 0, marginLeft: 6 }}>
+      <button type="button" title={email ? `Signed in as ${email}` : "Account"} aria-label="Account" aria-expanded={!!pos}
+        onClick={toggle} style={s.acctBtn}>👤</button>
+      {pos && (
         <>
-          <div style={{ position: "fixed", inset: 0, zIndex: 999 }} onClick={() => setOpen(false)} />
-          <div style={s.menu}>
+          <div style={{ position: "fixed", inset: 0, zIndex: 999 }} onClick={() => setPos(null)} />
+          <div style={{ ...s.menu, top: pos.top, right: pos.right }}>
             <div style={{ fontSize: 11, color: HR.muted }}>Signed in as</div>
             <div style={{ fontSize: 12, color: HR.text, wordBreak: "break-all" }}>{email}</div>
             <button style={{ ...s.primary, padding: "6px 10px", fontSize: 12 }} onClick={() => void signOut()}>Sign out</button>
@@ -182,6 +189,6 @@ const s = {
   link: { background: "none", border: "none", padding: 0, color: HR.green, textDecoration: "underline", cursor: "pointer", fontSize: 13, alignSelf: "flex-start" },
   note: { fontSize: 12, color: HR.muted, borderTop: `1px solid ${HR.border}`, paddingTop: 12, marginTop: 4 },
   acctBtn: { background: HR.white, border: `1px solid ${HR.border}`, borderRadius: 6, padding: "4px 8px", fontSize: 13, cursor: "pointer" },
-  menu: { position: "absolute", top: 34, right: 0, zIndex: 1000, minWidth: 220, background: HR.white, border: `1px solid ${HR.border}`,
+  menu: { position: "fixed", zIndex: 1000, minWidth: 220, background: HR.white, border: `1px solid ${HR.border}`,
     borderRadius: 8, padding: 12, display: "flex", flexDirection: "column", gap: 6, boxShadow: "0 8px 24px rgba(0,0,0,.15)" },
 };
