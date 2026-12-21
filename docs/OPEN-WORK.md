@@ -376,8 +376,26 @@ Spec: `docs/superpowers/specs/2026-11-10-hyderabad-hyds01-design.md`.
 - **Deliberate for now:** Bangalore's Zero Sale list and Data Health read raw `invoiceData`, HYDS01
   rows included — same as `main`.
 - **Before the Engine flip:** a demand-freshness gate on the Hyderabad PO (none today; floors-only
-  reads no demand); a Zoho "HYD Purchase" field — Bangalore's `Purchase = No` would zero 541
-  engine-only SKUs at Pati (2026-11-10, spec §3.6). Later: nightly Pati floors-sheet sync; digest block.
+  reads no demand). ~~a Zoho "HYD Purchase" field~~ **done 2026-12-21 (#51)**: `cf_hyd_purchase` /
+  `cf_hyd_move`, Bangalore's flags no longer reach Pati. Later: nightly Pati floors-sheet sync.
+- **HYD_PURCHASE / HYD_MOVE follow-ups (#51, logged 2026-12-21, owner: "pick up later"):**
+  1. **HYD_MOVE acts on nothing, by design** — Pati has no DC, so no DC→DS arc. If Hyderabad ever gets a
+     DC, wire it like Bangalore's `Move` (`policyOf` topology rule) in the Hyderabad pass.
+  2. **Checkout push (#46) sends Bangalore only.** `PARTNER_DS` excludes HYDS01 and the payload's
+     `purchase`/`move` are Bangalore's. When Pati joins, send `hydPurchase`/`hydMove` for HYDS01 —
+     never Bangalore's flags.
+  3. **Digest has no Hyderabad block.** `catalogueSyncStatus.hydPolicy` carries `fromZoho` (the
+     `cf_hyd_*` api_name detector), `no`, `changed`; the email reads only `policy.*`. Add a green line
+     (needs a `nightly-digest` deploy). ⚠ The first real night (2026-12-21) shows ~4,600 `changed` —
+     blank → value, not churn.
+  4. **Zero Sale CSV** shows only Bangalore's flags, labelled plain `Purchase`/`Move`. Rename/extend
+     to the four tags (not a frozen contract).
+  5. **Rule asymmetry outside Purchase:** in Hyderabad a floor still beats **Supplier** and **Dead
+     Stock**; in Bangalore both zero the SKU over a floor. Only Purchase was aligned (owner's ask).
+     Decide whether to align these too.
+  6. **First night's data:** 309 of 985 floored Pati SKUs were HYD_PURCHASE = OFF (≈₹12.9L Max) and go
+     0/0 from the 2026-12-21 sync; the team is reviewing
+     (`~/Downloads/HYD_floored_but_HYD_PURCHASE_OFF_2026-12-21.csv`). Fix = set ON in Zoho.
 - Minors: Pati Sync Now shares Bangalore's cooldown (`uploadedAtPerDS`) · unfloored Supplier SKUs
   show 0/0 in Pati Stock Health · Pati floor parser: a duplicate header wins silently, SKUs not
   case-normalised.

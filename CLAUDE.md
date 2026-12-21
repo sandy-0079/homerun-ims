@@ -482,7 +482,7 @@ which numbers are taken.
 | 43 | A failed Upload Data save is silent | a 7.5 MB row write timed out against a stock sync and the floors were lost with no error; retry + alert + no write after a failed read |
 | 41 | Split-shipment invoices (from 09-24) | **decided 2026-10-08: build** the order-line merge; spec + build plan in Open Work |
 | 44 | `sync-invoices` `writeRow` swallows Supabase errors | a silent cursor-clear failure on 2026-11-08 left a stale cursor; its `merge_unsafe` refusal turned the digest red on good data |
-| 45 | Hyderabad (HYDS01) follow-ups | rollout steps, `SYNC_GROUPS`/`PULL_GROUPS` at cron time, PO freshness gate + Zoho "HYD Purchase" before the Engine flip |
+| 45 | Hyderabad (HYDS01) follow-ups | rollout steps, `SYNC_GROUPS`/`PULL_GROUPS` at cron time, PO freshness gate before the Engine flip; #51 HYD flag follow-ups (checkout push, digest line, Zero Sale tags, Supplier/Dead Stock asymmetry) |
 | 46 | PO-targets push rollout | preprod → **Shopify SKU-match gate** → prod, fresh token |
 | — | *Later, not urgent* | IMS reads the canonical stored result instead of recomputing client-side |
 
