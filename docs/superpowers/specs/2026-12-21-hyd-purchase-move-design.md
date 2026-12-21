@@ -70,7 +70,7 @@ the nightly engine run. No new `runEngine` argument (flags ride on `skuMaster`, 
   reach Pati).
 
 ## Rollout (nothing to prod without explicit consent)
-Branch → tests → local check with `VITE_READ_ONLY=1` → inertness diff for Bangalore → owner OK →
+Branch → tests → inertness diff for Bangalore → owner OK (2026-12-21: frontend pushed without a local check, owner verifying in prod) →
 deploy `sync-catalogue` → push frontend. Tell the PO team the header renames on that day (positions
 unchanged). Rollback: revert the frontend commit; redeploy the previous `sync-catalogue` (the extra
 keys left in `skuMaster` are read by nothing).

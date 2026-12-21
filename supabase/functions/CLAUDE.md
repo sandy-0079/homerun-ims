@@ -133,6 +133,12 @@ rule, and validate-at-the-boundary. Read it too — it loads automatically.
     distribution alone can hide a swap: 58 SKUs leaving Supplier while 58 others join nets to zero.
   - Still true: a missing value falls back to the stored one, then to DC, with the SKU reported.
 
+- **`cf_hyd_purchase` (ON/OFF) + `cf_hyd_move` (Yes/No), 2026-12-21 (#51):** Hyderabad's own policy pair.
+  `catalogueMap.ts` reads them into `skuMaster.hydPurchase/.hydMove` through the same Zoho → stored → Yes
+  cascade; counts go in **`catalogueSyncStatus.hydPolicy`**, a block the digest does not read, so
+  `nightly-digest` needed no deploy. Only `sync-catalogue` must be redeployed for values to arrive —
+  until then every SKU reads Yes and nothing moves (proven: Bangalore 0 of 31,347 cells even with all OFF).
+
 **Zoho INVOICES API — measured 2026-07-27 (probe, 327 read-only calls). Read before building any
 invoice sync:**
 - **Line items require a per-invoice DETAIL call.** `GET /invoices` is header-level; `?include=line_items`
