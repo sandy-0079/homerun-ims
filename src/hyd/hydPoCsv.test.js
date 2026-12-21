@@ -26,7 +26,7 @@ const parse = (line) => {
 describe("hydPoCsv", () => {
   it("header: the original 9 positions (Purchase renamed in place to HYD_Purchase) + 3 appended", () => {
     expect(HYD_PO_CSV_HEADERS).toEqual(["Item Name", "Inventorised At", "SKU", "Category", "Brand", "Status", "HYDS01 Min", "HYDS01 Max", "HYD_Purchase",
-      "BLR_Purchase", "BLR_Move", "HYD_Move"]);
+      "HYD_Move", "BLR_Purchase", "BLR_Move"]);
     expect(parse(build().split("\n")[0])).toEqual(HYD_PO_CSV_HEADERS);
   });
   it("every master SKU once, 12 columns each, even with comma and quote in name", () => {
@@ -41,7 +41,7 @@ describe("hydPoCsv", () => {
     expect(parse(lines[1]).slice(6, 8)).toEqual(["3", "9"]);
     expect(parse(lines[2]).slice(6, 8)).toEqual(["0", "0"]);
   });
-  it("the four tags are the plain Zoho flags, normalised (HYD_Purchase, BLR_Purchase, BLR_Move, HYD_Move)", () => {
+  it("the four tags are the plain Zoho flags, normalised (HYD_Purchase, HYD_Move, BLR_Purchase, BLR_Move)", () => {
     const lines = build().split("\n");
     expect(parse(lines[1]).slice(8)).toEqual(["Yes", "Yes", "Yes", "Yes"]); // A: ON + blanks
     expect(parse(lines[2]).slice(8)).toEqual(["No", "No", "No", "No"]);     // B: OFF/No everywhere
@@ -50,10 +50,12 @@ describe("hydPoCsv", () => {
     expect(build({ floorsOnly: { HYDS01: false } })).toBe(build());
   });
   it("Bangalore's flag never fills the Hyderabad column, and vice versa", () => {
-    const m = { X: { sku: "X", status: "Active", purchase: "OFF", hydPurchase: "" } };
+    const m = { X: { sku: "X", status: "Active", purchase: "OFF", hydPurchase: "", move: "Yes", hydMove: "No" } };
     const row = parse(buildHydPoCsv({ skuMaster: m, hydResults: {} }).split("\n")[1]);
     expect(row[8]).toBe("Yes");   // HYD_Purchase
-    expect(row[9]).toBe("No");    // BLR_Purchase
+    expect(row[9]).toBe("No");    // HYD_Move
+    expect(row[10]).toBe("No");   // BLR_Purchase
+    expect(row[11]).toBe("Yes");  // BLR_Move
   });
   it("returns null with an empty master", () => {
     expect(buildHydPoCsv({ skuMaster: {}, hydResults, floors, hydParams: {} })).toBeNull();

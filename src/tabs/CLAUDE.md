@@ -237,7 +237,7 @@ order, so a reorder fails loudly.
 `src/hyd/hydPoCsv.js` (`HYD_PO_CSV_HEADERS`), shown only in the Hyderabad shell (`src/tabs/hyd/`).
 **Frozen header**, same rules as above, and only ever appended (12 columns since 2026-12-21):
 `Item Name · Inventorised At · SKU · Category · Brand · Status · HYDS01 Min · HYDS01 Max · HYD_Purchase ·
-BLR_Purchase · BLR_Move · HYD_Move`. The PO team keeps a separate Hyderabad sheet.
+HYD_Move · BLR_Purchase · BLR_Move` (the three appended columns grouped by city, owner's call 2026-12-21). The PO team keeps a separate Hyderabad sheet.
 - **⚠ The tag columns are the PLAIN Zoho flags since 2026-12-21** (`Purchase` renamed in place to
   `HYD_Purchase`). Before, that column was IMS's *effective* decision (`hydPurchaseOf`: inactive or
   no-floor-while-floors-only ⇒ No) — **2,498 of 3,483 rows read `No` that now read `Yes`** until ops sets

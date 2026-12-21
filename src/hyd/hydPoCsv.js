@@ -5,7 +5,8 @@
 // on column POSITION. Columns are only ever APPENDED.
 //
 // 2026-12-21: `Purchase` was renamed IN PLACE to `HYD_Purchase` (no position moved) and
-// `BLR_Purchase · BLR_Move · HYD_Move` appended. All four are the plain Zoho flags,
+// `HYD_Move · BLR_Purchase · BLR_Move` appended — grouped by city (owner's call; the three
+// were new that day, so no existing formula could key on them). All four are the plain Zoho flags,
 // normalised Yes/No — the same meaning as in the Bangalore file, so one header never
 // means two things. Before this, the column was IMS's computed decision; the Min/Max
 // columns now carry the outcome, as they always have in Bangalore. HYD_Move is display
@@ -20,7 +21,7 @@ const STORE = "HYDS01";
 export const HYD_PO_CSV_HEADERS = [
   "Item Name", "Inventorised At", "SKU", "Category", "Brand", "Status",
   "HYDS01 Min", "HYDS01 Max", "HYD_Purchase",
-  "BLR_Purchase", "BLR_Move", "HYD_Move",
+  "HYD_Move", "BLR_Purchase", "BLR_Move",
 ];
 
 const num = (v) => (Number.isFinite(v) ? v : 0);
@@ -45,9 +46,9 @@ export function buildHydPoCsv({ skuMaster, hydResults } = {}) {
       num(st?.min),
       num(st?.max),
       q(normalisePolicy(s.hydPurchase)),
+      q(normalisePolicy(s.hydMove)),
       q(normalisePolicy(s.purchase)),
       q(normalisePolicy(s.move)),
-      q(normalisePolicy(s.hydMove)),
     ].join(",");
   });
   return [HYD_PO_CSV_HEADERS.map(q).join(","), ...lines].join("\n");

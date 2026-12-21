@@ -26,7 +26,7 @@ decisions in its downloads.
 4. **Both PO downloads carry all four tags, positions frozen:**
    - Bangalore `PO_Targets_…csv`: `… DS08 Max · BLR_Purchase · BLR_Move · HYD_Purchase · HYD_Move`
      (the first two are today's `Purchase`/`Move` renamed in place — no column moves).
-   - Hyderabad `PO_Hyderabad_…csv`: `… HYDS01 Max · HYD_Purchase · BLR_Purchase · BLR_Move · HYD_Move`
+   - Hyderabad `PO_Hyderabad_…csv`: `… HYDS01 Max · HYD_Purchase · HYD_Move · BLR_Purchase · BLR_Move`
      (today's `Purchase` renamed in place, three appended).
 
 ## Build

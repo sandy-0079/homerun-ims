@@ -358,7 +358,7 @@ describe("HydShell renders every tab", () => {
     expect(toolOutputProps.poCard.filename()).toMatch(/^PO_Hyderabad_\d{4}-\d{2}-\d{2}\.csv$/);
     const hydRun = runHydEngine({ invoiceData, skuMaster, priceData, deadStock: new Set(), floors: st.floors, hydParams: st.hydParams, hydPlywood: st.hydPlywood });
     expect(toolOutputProps.poCard.build()).toBe(buildHydPoCsv({ skuMaster, hydResults: hydRun.results, floors: st.floors, hydParams: st.hydParams }));
-    expect(toolOutputProps.poCard.build().split("\n")[0]).toContain('"HYDS01 Min","HYDS01 Max","HYD_Purchase","BLR_Purchase","BLR_Move","HYD_Move"');
+    expect(toolOutputProps.poCard.build().split("\n")[0]).toContain('"HYDS01 Min","HYDS01 Max","HYD_Purchase","HYD_Move","BLR_Purchase","BLR_Move"');
   });
 
   it("stock health: no Sync Now for Pati while its stock has never synced", () => {
