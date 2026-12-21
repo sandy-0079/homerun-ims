@@ -551,7 +551,7 @@ let the next feature silently reuse a taken number.
 | 48 | Stock from the internal stock tool (OS) for all but DS05 | **LIVE 2026-12-11** · follow-ups open | `supabase/functions/CLAUDE.md` Data sources · Open Work §
 | 49 | Staff-only access: DB lockdown + IMS self-serve sign-in + TO access allowlist | **LIVE 2026-12-14/15** | root § Stack & Credentials · `supabase/functions/CLAUDE.md` § create-to · spec in `docs/superpowers/specs/` |
 | 50 | Access follow-ups | **open** | Open Work § |
-| 51 | HYD_PURCHASE / HYD_MOVE — Hyderabad's own Zoho policy flags; 4 tags in both PO files | frontend **LIVE 2026-12-21** · `sync-catalogue` deploy **pending owner OK** | `src/tabs/CLAUDE.md` PO § · `src/engine/CLAUDE.md` Purchase/Move § · spec in `docs/superpowers/specs/` |
+| 51 | HYD_PURCHASE / HYD_MOVE — Hyderabad's own Zoho policy flags; 4 tags in both PO files | **LIVE 2026-12-21** (frontend + `sync-catalogue` v13; first HYD values land the 21:55 IST run) | `src/tabs/CLAUDE.md` PO § · `src/engine/CLAUDE.md` Purchase/Move § · spec in `docs/superpowers/specs/` |
 
 
 ## Deferred

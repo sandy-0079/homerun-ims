@@ -136,8 +136,12 @@ rule, and validate-at-the-boundary. Read it too — it loads automatically.
 - **`cf_hyd_purchase` (ON/OFF) + `cf_hyd_move` (Yes/No), 2026-12-21 (#51):** Hyderabad's own policy pair.
   `catalogueMap.ts` reads them into `skuMaster.hydPurchase/.hydMove` through the same Zoho → stored → Yes
   cascade; counts go in **`catalogueSyncStatus.hydPolicy`**, a block the digest does not read, so
-  `nightly-digest` needed no deploy. Only `sync-catalogue` must be redeployed for values to arrive —
-  until then every SKU reads Yes and nothing moves (proven: Bangalore 0 of 31,347 cells even with all OFF).
+  `nightly-digest` needed no deploy. **`sync-catalogue` v13 deployed 2026-12-21 10:32 UTC** (Bangalore proven
+  0 of 31,347 cells even with all OFF). That deploy also carried the 2026-09-11 token singleflight, which
+  v12 predated (sequential caller, so no behaviour change). Dry run that day: ops had already set values on
+  3,095 SKUs — HYD_PURCHASE OFF 2,276, HYD_MOVE No 2,341 — so the first real night zeroes **309 of 985
+  floored Pati SKUs** (Max 2,062 units, ≈₹12.9L). Owner chose to let it run and have the team review them.
+  ⚠ The first night reports ~4,600 `hydPolicy.changed` (blank → value); that is the first fill, not churn.
 
 **Zoho INVOICES API — measured 2026-07-27 (probe, 327 read-only calls). Read before building any
 invoice sync:**
