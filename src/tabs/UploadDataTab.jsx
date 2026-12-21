@@ -180,9 +180,9 @@ export default function UploadDataTab({ onApply: applyAndRun, changeLog, clearDa
           if(key==="invoiceData") return buildInvoiceCsv(invoiceData, skuMaster);
           if(key==="skuMaster"){
             if(!Object.keys(skuMaster).length) return null;
-            const h=["Name","Inventorised At","SKU","Category","Brand","Status","Purchase","Move"];
+            const h=["Name","Inventorised At","SKU","Category","Brand","Status","Purchase","Move","HYD Purchase","HYD Move"];
             const q=v=>`"${(v||"").replace(/"/g,'""')}"`;
-            const rows=Object.values(skuMaster).map(s=>[q(s.name),q(s.inventorisedAt||"DS"),q(s.sku),q(s.category),q(s.brand),q(s.status||"Active"),q(normalisePolicy(s.purchase)),q(normalisePolicy(s.move))].join(","));
+            const rows=Object.values(skuMaster).map(s=>[q(s.name),q(s.inventorisedAt||"DS"),q(s.sku),q(s.category),q(s.brand),q(s.status||"Active"),q(normalisePolicy(s.purchase)),q(normalisePolicy(s.move)),q(normalisePolicy(s.hydPurchase)),q(normalisePolicy(s.hydMove))].join(","));
             return h.map(v=>`"${v}"`).join(",")+"\n"+rows.join("\n");
           }
           if(key==="priceData"){
@@ -230,7 +230,7 @@ export default function UploadDataTab({ onApply: applyAndRun, changeLog, clearDa
         };
         const templates={
           invoiceData:{file:"Invoice_Dump_Template.csv",headers:["Invoice Date","Invoice Number","Invoice Status","Shopify Order","Item Name","SKU","Category Name","Quantity","Line Item Location Name","Shipping Code"],rows:[["2026-01-01","INV001","Closed","HR/26/0001","Product Name A","SKU001","Paints",5,"DS01 Sarjapur","560035"],["2026-01-02","INV002","Closed","HR/26/0002","Product Name B","SKU002","Adhesives",3,"DS02 Bileshivale","560016"]]},
-          skuMaster:  {file:"SKU_Master_Template.csv",  headers:["Name","Inventorised At","SKU","Category","Status","Brand","Purchase","Move"],rows:[["Product Name A","DS","SKU001","Paints","Active","Asian Paints","Yes","Yes"],["Product Name B","DS","SKU002","Adhesives","Active","MYK Laticrete","Yes","No"]]},
+          skuMaster:  {file:"SKU_Master_Template.csv",  headers:["Name","Inventorised At","SKU","Category","Status","Brand","Purchase","Move","HYD Purchase","HYD Move"],rows:[["Product Name A","DS","SKU001","Paints","Active","Asian Paints","Yes","Yes","Yes","Yes"],["Product Name B","DS","SKU002","Adhesives","Active","MYK Laticrete","Yes","No","No","No"]]},
           priceData:{file:"Avg_Price_Template.csv",headers:["item_id","item_name","unit","is_combo_product","quantity_purchased","amount","average_price","location_name","sku"],rows:[["ITEM001","Product Name A","PCS","No",100,25000,250,"DS01 Warehouse","SKU001"],["ITEM002","Product Name B","PCS","No",10,18000,1800,"DS02 Warehouse","SKU002"]]},
           minReqQty:  {file:"New_DS_Floor_Template.csv",headers:["SKU","Qty"],rows:[["SKU001",10],["SKU002",5]]},
           newSKUQty:  {file:"SKU_Floors_Template.csv",headers:["SKU",...[...DS_LIST,"DC"].flatMap(ds=>[`${ds} Min`,`${ds} Max`])],rows:[["SKU001",3,5,2,3,0,0,5,7,0,0,0,0,0,0],["SKU002",0,0,1,2,2,3,0,0,3,4,1,2,4,6]]},
@@ -377,8 +377,8 @@ export default function UploadDataTab({ onApply: applyAndRun, changeLog, clearDa
                   <button onClick={()=>{const t=templates.skuMaster;dlTemplate(t.file,t.headers,t.rows);}} style={tplBtnS}>⬇ Template</button>
                   {Object.keys(skuMaster).length>0&&<button onClick={()=>{
                     const q=v=>`"${(v||"").replace(/"/g,'""')}"`;
-                    const h=["Name","Inventorised At","SKU","Category","Brand","Status","Purchase","Move"];
-                    const rows=Object.values(skuMaster).map(s=>[q(s.name),q(s.inventorisedAt||"DS"),q(s.sku),q(s.category),q(s.brand),q(s.status||"Active"),q(normalisePolicy(s.purchase)),q(normalisePolicy(s.move))].join(","));
+                    const h=["Name","Inventorised At","SKU","Category","Brand","Status","Purchase","Move","HYD Purchase","HYD Move"];
+                    const rows=Object.values(skuMaster).map(s=>[q(s.name),q(s.inventorisedAt||"DS"),q(s.sku),q(s.category),q(s.brand),q(s.status||"Active"),q(normalisePolicy(s.purchase)),q(normalisePolicy(s.move)),q(normalisePolicy(s.hydPurchase)),q(normalisePolicy(s.hydMove))].join(","));
                     const blob=new Blob([[h.join(","),...rows].join("\n")],{type:"text/csv"});
                     const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="skuMaster_data.csv";a.click();
                   }} style={dlBtnS}>⬇ Data</button>}

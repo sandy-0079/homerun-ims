@@ -43,25 +43,31 @@ describe("bufferTargets", () => {
   });
 });
 
-describe("hydPurchaseOf (spec §3.6 table)", () => {
+describe("hydPurchaseOf (spec §3.6 table, revised 2026-12-21 for Zoho HYD_PURCHASE)", () => {
   const master = {
-    A: sku("A", { purchase: "OFF" }),
+    A: sku("A", { purchase: "OFF" }),        // Bangalore OFF, floored: no longer reaches Pati
     I: sku("I", { status: "Inactive" }),
-    N: sku("N", { purchase: "OFF" }),
-    Y: sku("Y", { purchase: "ON" }),
+    N: sku("N", { hydPurchase: "OFF" }),
+    Y: sku("Y", { hydPurchase: "ON" }),
+    F: sku("F", { hydPurchase: "OFF" }),     // Hyderabad OFF, floored
   };
-  const floors = { A: { HYDS01: { min: 2, max: 4 } }, I: { HYDS01: { min: 2, max: 4 } } };
+  const floors = { A: { HYDS01: { min: 2, max: 4 } }, I: { HYDS01: { min: 2, max: 4 } }, F: { HYDS01: { min: 2, max: 4 } } };
 
   it("inactive in Zoho -> No, regardless of floor", () => {
     expect(hydPurchaseOf("I", { skuMaster: master, floors, floorsOnly: false })).toBe("No");
   });
-  it("has a Hyderabad floor row -> Yes (the sheet wins over Purchase=OFF)", () => {
+  it("has a Hyderabad floor row -> Yes, and Bangalore's Purchase=OFF is ignored", () => {
     expect(hydPurchaseOf("A", { skuMaster: master, floors, floorsOnly: false })).toBe("Yes");
+    expect(hydPurchaseOf("A", { skuMaster: master, floors, floorsOnly: true })).toBe("Yes");
+  });
+  it("HYD_PURCHASE=OFF -> No, EVEN OVER a floor row, in both modes (same as Bangalore)", () => {
+    expect(hydPurchaseOf("F", { skuMaster: master, floors, floorsOnly: false })).toBe("No");
+    expect(hydPurchaseOf("F", { skuMaster: master, floors, floorsOnly: true })).toBe("No");
   });
   it("no floor row, floors-only -> No", () => {
     expect(hydPurchaseOf("Y", { skuMaster: master, floors, floorsOnly: true })).toBe("No");
   });
-  it("no floor row, after the flip -> Zoho's value normalised", () => {
+  it("no floor row, after the flip -> Zoho HYD_PURCHASE normalised (blank = Yes)", () => {
     expect(hydPurchaseOf("N", { skuMaster: master, floors, floorsOnly: false })).toBe("No");
     expect(hydPurchaseOf("Y", { skuMaster: master, floors, floorsOnly: false })).toBe("Yes");
   });
@@ -132,8 +138,10 @@ describe("runHydEngine — engine mode (after the flip)", () => {
     expect(s.logicTag).toBe("Hyd Floor (beats engine)");
   });
 
+  // Supplier and Dead Stock keep the original Hyderabad rule. Purchase left this list
+  // on 2026-12-21: Bangalore's flag no longer reaches Pati, and HYD_PURCHASE is a hard
+  // stop that beats the floor (tests below).
   const flagCases = [
-    ["Purchase=OFF", sku("F", { purchase: "OFF" }), new Set()],
     ["Supplier", sku("F", { inventorisedAt: "Supplier" }), new Set()],
     ["Dead Stock", sku("F"), new Set(["F"])],
   ];
@@ -151,27 +159,53 @@ describe("runHydEngine — engine mode (after the flip)", () => {
 
   it("floor beats a flag in floors-only mode too, and is reported", () => {
     const { results, report } = run({
-      inv: networkRows(), master: { F: sku("F", { purchase: "OFF" }) },
+      inv: networkRows(), master: { F: sku("F", { inventorisedAt: "Supplier" }) },
       floors: { F: { HYDS01: { min: 3, max: 6 } } },
     });
     expect(results.F.stores.HYDS01.max).toBe(6);
-    expect(report.overrides).toContainEqual({ sku: "F", reason: "Purchase=OFF" });
+    expect(report.overrides).toContainEqual({ sku: "F", reason: "Supplier" });
   });
+
+  for (const [mode, hp] of [["engine mode", engineMode()], ["floors-only", undefined]]) {
+    it(`HYD_PURCHASE=OFF beats a floor → 0/0, reported (${mode})`, () => {
+      const { results, report } = run({
+        inv: [...networkRows(), ...patiRows("F", 10)], master: { F: sku("F", { hydPurchase: "OFF" }) },
+        floors: { F: { HYDS01: { min: 3, max: 6 } } }, hydParams: hp,
+      });
+      expect(results.F.stores.HYDS01).toMatchObject({ min: 0, max: 0, logicTag: "Flag: HYD_PURCHASE=OFF", source: "none" });
+      expect(report.hydPurchaseOffFloored).toEqual(["F"]);
+      expect(report.overrides).toEqual([]);
+    });
+
+    it(`Bangalore's Purchase=OFF and HYD_MOVE=No do NOT touch Pati (${mode})`, () => {
+      const plain = run({
+        inv: [...networkRows(), ...patiRows("F", 10)], master: { F: sku("F") },
+        floors: { F: { HYDS01: { min: 3, max: 6 } } }, hydParams: hp,
+      });
+      const flagged = run({
+        inv: [...networkRows(), ...patiRows("F", 10)], master: { F: sku("F", { purchase: "OFF", move: "No", hydMove: "No", inventorisedAt: "DC" }) },
+        floors: { F: { HYDS01: { min: 3, max: 6 } } }, hydParams: hp,
+      });
+      const pick = (r) => { const s = r.results.F.stores.HYDS01; return { min: s.min, max: s.max, logicTag: s.logicTag }; };
+      expect(pick(flagged)).toEqual(pick(plain));
+      expect(pick(flagged).max).toBeGreaterThan(0);
+    });
+  }
 
   it("engine mode, no floor and no Pati sales → No demand", () => {
     const { results } = run({ inv: networkRows(), master: { Q: sku("Q") }, hydParams: engineMode() });
     expect(results.Q.stores.HYDS01).toMatchObject({ min: 0, max: 0, logicTag: "No demand", source: "none" });
   });
 
-  it("engine-only SKU with Purchase=OFF → 0/0", () => {
+  it("engine-only SKU with HYD_PURCHASE=OFF → 0/0", () => {
     const { results } = run({
       inv: [...networkRows(), ...patiRows("P", 10)],
-      master: { P: sku("P", { purchase: "OFF" }) }, hydParams: engineMode(),
+      master: { P: sku("P", { hydPurchase: "OFF" }) }, hydParams: engineMode(),
     });
     const s = results.P.stores.HYDS01;
     expect({ min: s.min, max: s.max }).toEqual({ min: 0, max: 0 });
     expect(s.engineMax).toBeGreaterThan(0);
-    expect(s.logicTag).toBe("Flag: Purchase=OFF");
+    expect(s.logicTag).toBe("Flag: HYD_PURCHASE=OFF");
   });
 
   it("engine-only Supplier and Dead Stock SKUs → 0/0", () => {

@@ -28,7 +28,11 @@ import { DEFAULT_PARAMS, DS_LIST } from "../src/engine/constants.js";
 import { loadParamConfigRows } from "../src/paramConfigRows.js";
 
 const B = "https://rgyupnrogkbugsadwlye.supabase.co/rest/v1";
-const K =
+// ⚠ Since 2026-12-14 (#49) the anon key reads EMPTY rows. Pass the service key:
+//   SUPABASE_SERVICE_ROLE_KEY=$(supabase projects api-keys --project-ref rgyupnrogkbugsadwlye -o json \
+//     | jq -r '.[]|select(.name=="service_role").api_key') npx vite-node scripts/snapshot-engine-inputs.mjs
+// Read-only either way (GETs only).
+const K = process.env.SUPABASE_SERVICE_ROLE_KEY ||
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJneXVwbnJvZ2tidWdzYWR3bHllIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI3NzgzMzgsImV4cCI6MjA4ODM1NDMzOH0.sbZh8CbmW7hhpiUCg5OoS7hQzHaNqExkaAlACEqJ9sc";
 const H = { apikey: K, Authorization: `Bearer ${K}` };
 

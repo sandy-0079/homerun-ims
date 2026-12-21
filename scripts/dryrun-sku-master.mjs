@@ -48,11 +48,14 @@ const NAME_COLS = ["Name", "Item Name"];
 const present = new Set(Object.keys(rows[0] ?? {}));
 const nameCol = NAME_COLS.find((c) => present.has(c)) ?? null;
 const missing = READS.filter((c) => !present.has(c));
-const unread = [...present].filter((c) => !READS.includes(c) && !NAME_COLS.includes(c));
+// Hyderabad's pair is OPTIONAL: handleSKU keeps the stored value when a column is absent.
+const HYD_COLS = ["HYD Purchase", "HYD Move"];
+const unread = [...present].filter((c) => !READS.includes(c) && !NAME_COLS.includes(c) && !HYD_COLS.includes(c));
 console.log(`\nCOLUMNS IMS READS`);
 console.log(`  name column resolved  : ${nameCol ?? "NONE — every item name would be BLANK"}`);
 console.log(`  missing from the file : ${missing.join(", ") || "(none)"}`);
 console.log(`  in file but IGNORED   : ${unread.join(", ") || "(none)"}`);
+console.log(`  Hyderabad columns     : ${HYD_COLS.map((c) => `${c} ${present.has(c) ? "read" : "ABSENT — stored values kept"}`).join(" · ")}`);
 
 // ── 2. Build the master exactly as handleSKU does ────────────────────────────
 const built = {};
@@ -65,6 +68,10 @@ for (const r of rows) {
     brand: r["Brand"] || "", status: r["Status"] || "Active",
     inventorisedAt: r["Inventorised At"] || "DS",
     purchase: normalisePolicy(r["Purchase"]), move: normalisePolicy(r["Move"]),
+    // Mirrors handleSKU only when the column is present; absent => stored value kept,
+    // which this script cannot see, so it is simply not built here.
+    ...(present.has("HYD Purchase") ? { hydPurchase: normalisePolicy(r["HYD Purchase"]) } : {}),
+    ...(present.has("HYD Move") ? { hydMove: normalisePolicy(r["HYD Move"]) } : {}),
   };
 }
 const keys = Object.keys(built);

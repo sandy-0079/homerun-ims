@@ -32,6 +32,12 @@ export const POLICY_NO = "No";
 /** Zoho api_names, from the field definitions. Not guessable — copied verbatim. */
 export const CF_PURCHASE = "cf_purchase_status";
 export const CF_MOVE = "cf_move";
+// Hyderabad's own pair (created 2026-12-21, same vocabularies as Bangalore's):
+//   HYD_PURCHASE — `cf_hyd_purchase`, Dropdown ON / OFF
+//   HYD_MOVE     — `cf_hyd_move`,     Dropdown Yes / No (display only: Hyderabad has
+//                  no DC, so there is no DC->DS arc for it to switch off)
+export const CF_HYD_PURCHASE = "cf_hyd_purchase";
+export const CF_HYD_MOVE = "cf_hyd_move";
 
 const clean = (v: unknown) => String(v ?? "").trim().toLowerCase();
 

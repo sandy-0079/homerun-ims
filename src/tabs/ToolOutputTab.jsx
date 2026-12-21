@@ -208,11 +208,11 @@ export default function ToolOutputTab({ results, skuMaster, params, priceData, c
                   title="SKU Master"
                   accent="#7C3AED"
                   blurb="The catalogue as the model sees it — category, brand and status, plus the Price Tag and Top-N volume tag the engine assigned to each SKU."
-                  shape={`8 columns · ${Object.keys(skuMaster).length.toLocaleString()} SKUs`}
+                  shape={`12 columns · ${Object.keys(skuMaster).length.toLocaleString()} SKUs`}
                   cta="⬇ Download SKU Master"
                   disabled={!results||outputFreshness.blocked||downloadsDisabled}
                   onClick={()=>{
-                    const hdr=["Item Name","Inventorised At","SKU","Category","Status","Purchase","Move","Brand","Price Tag","Top N"].join(",");
+                    const hdr=["Item Name","Inventorised At","SKU","Category","Status","Purchase","Move","Brand","Price Tag","Top N","HYD Purchase","HYD Move"].join(",");
                     const rows=Object.values(skuMaster).map(s=>{
                       const res=results[s.sku];
                       const priceTag=res?.meta?.priceTag||getPriceTag(priceData[s.sku]||0,params.priceTiers);
@@ -237,6 +237,9 @@ export default function ToolOutputTab({ results, skuMaster, params, priceData, c
                         `"${(s.brand||"").replace(/"/g,'""')}"`,
                         priceTag,
                         topN,
+                        // Hyderabad's pair, APPENDED so no existing column moves.
+                        `"${normalisePolicy(s.hydPurchase)}"`,
+                        `"${normalisePolicy(s.hydMove)}"`,
                       ].join(",");
                     });
                     downloadCsvFile(`${filePrefix}SKU_Master.csv`,[hdr,...rows].join("\n"));

@@ -208,6 +208,18 @@ Deno.serve(async (req) => {
           to: normalisePolicy(master[sku][field]),
         })));
 
+    // Hyderabad's pair, reported in its OWN block (`hydPolicy`) so the digest — which
+    // reads `policy.*` by name — is byte-for-byte unaffected by this addition.
+    const hydPolicyChanged = (["hydPurchase", "hydMove"] as const).flatMap((field) =>
+      Object.keys(master)
+        .filter((sku) => currentMaster[sku] &&
+          normalisePolicy(currentMaster[sku][field]) !== normalisePolicy(master[sku][field]))
+        .map((sku) => ({
+          sku, field,
+          from: normalisePolicy(currentMaster[sku][field]),
+          to: normalisePolicy(master[sku][field]),
+        })));
+
     const statusChanged = Object.keys(master)
       .filter((s) => currentMaster[s] && norm(currentMaster[s].status) !== norm(master[s].status))
       .map((s) => ({ sku: s, from: currentMaster[s].status, to: master[s].status }));
@@ -282,6 +294,14 @@ Deno.serve(async (req) => {
           }, {}),
           toNo: policyChanged.filter((c) => c.to === "No").map((c) => `${c.sku}:${c.field}`),
           all: policyChanged,
+        },
+      },
+      hydPolicy: {
+        ...itemReport.hydPolicy,
+        changed: {
+          count: hydPolicyChanged.length,
+          toNo: hydPolicyChanged.filter((c) => c.to === "No").map((c) => `${c.sku}:${c.field}`),
+          all: hydPolicyChanged,
         },
       },
       invAtChanged: (() => {

@@ -2,29 +2,36 @@
 // order, quoted text fields, bare numbers.
 //
 // ⚠⚠ THE HEADER IS A FROZEN CONTRACT from day one — the PO team's Hyderabad sheet keys
-// on column POSITION. Columns are only ever APPENDED after `Purchase`. There is no
-// `Move` (Hyderabad has no DC→DS transfers).
+// on column POSITION. Columns are only ever APPENDED.
+//
+// 2026-12-21: `Purchase` was renamed IN PLACE to `HYD_Purchase` (no position moved) and
+// `BLR_Purchase · BLR_Move · HYD_Move` appended. All four are the plain Zoho flags,
+// normalised Yes/No — the same meaning as in the Bangalore file, so one header never
+// means two things. Before this, the column was IMS's computed decision; the Min/Max
+// columns now carry the outcome, as they always have in Bangalore. HYD_Move is display
+// only (Hyderabad has no DC→DS transfers).
 
 import { q } from "../poTargetsCsv.js";
 import { normaliseStatus } from "../skuStatus.js";
-import { hydPurchaseOf } from "./hydEngine.js";
-import { isFloorsOnly } from "./hydParams.js";
+import { normalisePolicy } from "../skuPolicy.js";
 
 const STORE = "HYDS01";
 
 export const HYD_PO_CSV_HEADERS = [
   "Item Name", "Inventorised At", "SKU", "Category", "Brand", "Status",
-  "HYDS01 Min", "HYDS01 Max", "Purchase",
+  "HYDS01 Min", "HYDS01 Max", "HYD_Purchase",
+  "BLR_Purchase", "BLR_Move", "HYD_Move",
 ];
 
 const num = (v) => (Number.isFinite(v) ? v : 0);
 
 /** @returns {string|null} CSV text, or null if the master is empty */
-export function buildHydPoCsv({ skuMaster, hydResults, floors, hydParams } = {}) {
+// `floors` / `hydParams` are still accepted (callers pass them) but no longer needed:
+// the tag columns are the plain Zoho flags, not a computed decision.
+export function buildHydPoCsv({ skuMaster, hydResults } = {}) {
   const skus = Object.values(skuMaster || {});
   if (!skus.length) return null;
   const res = hydResults || {};
-  const floorsOnly = isFloorsOnly(hydParams, STORE);
 
   const lines = skus.map((s) => {
     const st = res[s.sku]?.stores?.[STORE];
@@ -37,7 +44,10 @@ export function buildHydPoCsv({ skuMaster, hydResults, floors, hydParams } = {})
       q(normaliseStatus(s.status)),
       num(st?.min),
       num(st?.max),
-      q(hydPurchaseOf(s.sku, { skuMaster, floors, floorsOnly })),
+      q(normalisePolicy(s.hydPurchase)),
+      q(normalisePolicy(s.purchase)),
+      q(normalisePolicy(s.move)),
+      q(normalisePolicy(s.hydMove)),
     ].join(",");
   });
   return [HYD_PO_CSV_HEADERS.map(q).join(","), ...lines].join("\n");

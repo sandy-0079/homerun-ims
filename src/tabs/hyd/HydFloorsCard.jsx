@@ -77,8 +77,11 @@ export function Preview({ parsed, dry, skuMaster, currentFloors }) {
       <Collapsible title="Floor SKUs inactive in Zoho (stay 0/0)" count={dry?.report?.inactiveFloored?.length ?? 0}>
         <SkuList items={dry?.report?.inactiveFloored || []} skuMaster={skuMaster} />
       </Collapsible>
-      <Collapsible title="Floor rows that override Purchase=OFF / Supplier / Dead Stock" count={overrides.length}>
+      <Collapsible title="Floor rows that override Supplier / Dead Stock" count={overrides.length}>
         <SkuList items={overrides} skuMaster={skuMaster} render={o => o.reasons.join(", ")} />
+      </Collapsible>
+      <Collapsible title="Floor rows zeroed by HYD_PURCHASE = OFF in Zoho (stay 0/0)" count={dry?.report?.hydPurchaseOffFloored?.length ?? 0}>
+        <SkuList items={dry?.report?.hydPurchaseOffFloored || []} skuMaster={skuMaster} />
       </Collapsible>
       <Collapsible title="Pati sales outside the range" count={dry?.report?.outOfRangeSales?.length ?? 0}>
         <SkuList items={dry?.report?.outOfRangeSales || []} skuMaster={skuMaster} />
@@ -131,7 +134,8 @@ export default function HydFloorsCard({ invoiceData, skuMaster, priceData, deadS
   const inactive = report.inactiveFloored || [];
   const overrides = uniqueOverrideSkus(report.overrides);
   const unknown = report.unknownFloorSkus || [];
-  const anyList = noFloor.length || inactive.length || overrides.length || unknown.length;
+  const hydOff = report.hydPurchaseOffFloored || [];
+  const anyList = noFloor.length || inactive.length || overrides.length || unknown.length || hydOff.length;
 
   const onFile = async (e) => {
     const file = e.target.files?.[0];
@@ -188,8 +192,9 @@ export default function HydFloorsCard({ invoiceData, skuMaster, priceData, deadS
           )}
           {inactive.length > 0 && <FloorList icon="⚠" tone="#B91C1C" text="floor SKUs are inactive in Zoho (they stay 0/0)" items={inactive} skuMaster={skuMaster} />}
           {overrides.length > 0 && (
-            <FloorList icon="ℹ" tone={BLUE} text="floor SKUs override Bangalore flags" items={overrides} skuMaster={skuMaster} render={o => o.reasons.join(", ")} />
+            <FloorList icon="ℹ" tone={BLUE} text="floor SKUs override Supplier / Dead Stock" items={overrides} skuMaster={skuMaster} render={o => o.reasons.join(", ")} />
           )}
+          {hydOff.length > 0 && <FloorList icon="ℹ" tone={BLUE} text="floor SKUs are HYD_PURCHASE = OFF in Zoho (they stay 0/0)" items={hydOff} skuMaster={skuMaster} />}
           {unknown.length > 0 && <FloorList icon="⚠" tone="#92400E" text="floor SKUs are not in the SKU master" items={unknown} skuMaster={skuMaster} />}
           {!anyList && hydRun?.report && <div style={{ fontSize: 11, color: HR.green }}>✓ Nothing to fix in the floor sheet.</div>}
         </div>

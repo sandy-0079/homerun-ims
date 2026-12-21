@@ -60,13 +60,13 @@ describe("ToolOutputTab — Bangalore defaults", () => {
     expect(disabledButton(h, "⬇ PO Team Download")).toBe(false);
   });
 
-  it("PO card writes Bangalore's frozen file (DC + every live DS, Purchase, Move)", async () => {
+  it("PO card writes Bangalore's frozen file (DC + every live DS, then the four Purchase/Move tags)", async () => {
     await cardProps(blr)["PO Team Download"].onClick();
     expect(downloads).toHaveLength(1);
     expect(downloads[0].filename).toMatch(/^PO_Targets_\d{4}-\d{2}-\d{2}_demand-thru-2026-11-01\.csv$/);
     const hdr = downloads[0].csv.split("\n")[0];
     expect(hdr).toContain('"DC Min","DC Max","DS01 Min"');
-    expect(hdr).toContain('"DS08 Max","Purchase","Move"');
+    expect(hdr).toContain('"DS08 Max","BLR_Purchase","BLR_Move","HYD_Purchase","HYD_Move"');
   });
 
   it("DS Level file has every DS_LIST store", () => {

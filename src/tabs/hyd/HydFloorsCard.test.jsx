@@ -11,7 +11,7 @@ import HydFloorsCard, { Preview, ReplaceConfirm } from "./HydFloorsCard.jsx";
 
 const skuMaster = { A: { name: "Alpha", category: "Tiles" }, B: { name: "Beta" }, C: { name: "Gamma" }, D: { name: "Delta" } };
 const hydState = { floors: { A: { HYDS01: { min: 1, max: 2 } }, B: { HYDS01: { min: 0, max: 0 } } }, floorsUploadedAt: "2026-11-09T10:00:00Z", stored: { params: true }, readFailed: {} };
-const report = (over = {}) => ({ inactiveFloored: ["C"], overrides: [{ sku: "A", reason: "Purchase=OFF" }, { sku: "A", reason: "Supplier" }, { sku: "D", reason: "Dead Stock" }],
+const report = (over = {}) => ({ inactiveFloored: ["C"], overrides: [{ sku: "A", reason: "Supplier" }, { sku: "A", reason: "Dead Stock" }, { sku: "D", reason: "Dead Stock" }],
   outOfRangeSales: ["B", "D", "Q"], unknownFloorSkus: ["ZZ1", "ZZ2"], ...over });
 const render = (hydRun, st = hydState) => renderToStaticMarkup(<HydFloorsCard skuMaster={skuMaster} hydState={st} setHydState={() => {}} hydRun={hydRun} />);
 
@@ -28,10 +28,16 @@ describe("HydFloorsCard", () => {
     const html = render({ report: report() });
     expect(html).toContain("2 SKUs sold at Pati have no floor"); // Q is not in the SKU master
     expect(html).toContain("1 floor SKUs are inactive in Zoho");
-    expect(html).toContain("2 floor SKUs override Bangalore flags"); // A once, D once
+    expect(html).toContain("2 floor SKUs override Supplier / Dead Stock"); // A once, D once
     expect(html).toContain("2 floor SKUs are not in the SKU master");
-    expect(html).toContain("Purchase=OFF, Supplier"); // A's reasons together
+    expect(html).toContain("Supplier, Dead Stock"); // A's reasons together
     expect(html).toContain("⬇ Download as floor template");
+  });
+
+  it("lists floor rows zeroed by HYD_PURCHASE = OFF, and only when there are some", () => {
+    expect(render({ report: report() })).not.toContain("HYD_PURCHASE = OFF");
+    const html = render({ report: report({ hydPurchaseOffFloored: ["A"] }) });
+    expect(html).toContain("1 floor SKUs are HYD_PURCHASE = OFF in Zoho (they stay 0/0)");
   });
 
   it("no template button when nothing sold out of range; empty lists are not shown", () => {

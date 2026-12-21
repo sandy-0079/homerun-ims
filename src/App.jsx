@@ -2135,7 +2135,13 @@ if(sbInvoiceData?.length&&sbData?.skuMaster){
     // directly below. ⚠ scripts/dryrun-sku-master.mjs REPRODUCES this mapping and
     // must be changed with it — a diagnostic that reads a different field than the
     // code it checks is worse than no diagnostic (the diag-items lesson).
-    rows.forEach(r=>{const s=r["SKU"]||"";if(s)master[s]={sku:s,name:r["Name"]||r["Item Name"]||"",category:r["Category"]||r["Category Name"]||"",brand:r["Brand"]||"",status:r["Status"]||"Active",inventorisedAt:r["Inventorised At"]||"DS",purchase:normalisePolicy(r["Purchase"]),move:normalisePolicy(r["Move"])};});
+    const hasCol=c=>rows.length>0&&Object.prototype.hasOwnProperty.call(rows[0],c);
+    rows.forEach(r=>{const s=r["SKU"]||"";if(s)master[s]={sku:s,name:r["Name"]||r["Item Name"]||"",category:r["Category"]||r["Category Name"]||"",brand:r["Brand"]||"",status:r["Status"]||"Active",inventorisedAt:r["Inventorised At"]||"DS",purchase:normalisePolicy(r["Purchase"]),move:normalisePolicy(r["Move"]),
+      // Hyderabad's pair (2026-12-21). ⚠ A file WITHOUT these columns (any file made
+      // before they existed) KEEPS the stored value — this upload replaces entirely,
+      // and an old file must not silently reset Hyderabad's decisions to Yes.
+      hydPurchase:hasCol("HYD Purchase")?normalisePolicy(r["HYD Purchase"]):normalisePolicy(skuMaster?.[s]?.hydPurchase),
+      hydMove:hasCol("HYD Move")?normalisePolicy(r["HYD Move"]):normalisePolicy(skuMaster?.[s]?.hydMove)};});
     setSKU(master);LS.set("skuMaster",JSON.stringify(master));
     await saveTeamData({skuMaster:master});
     setModelDirty(true);
@@ -2144,7 +2150,7 @@ if(sbInvoiceData?.length&&sbData?.skuMaster){
     addChange(`SKU Master uploaded: ${Object.keys(master).length.toLocaleString()} SKUs`);
     setUploading(null);
     e.target.value="";
-  },[invoiceData,minReqQty,newSKUQty,deadStock,priceData,params,saveTeamData]);
+  },[invoiceData,minReqQty,newSKUQty,deadStock,priceData,params,saveTeamData,skuMaster]);
 
   const handleMRQ=useCallback(async(e)=>{const file=e.target.files[0];if(!file)return;setUploading("minReqQty");const rows=parseCSV(await file.text());const mrq={};rows.forEach(r=>{if(r["SKU"])mrq[r["SKU"]]=parseFloat(r["Qty"]||0);});setMRQ(mrq);LS.set("minReqQty",JSON.stringify(mrq));await saveTeamData({minReqQty:mrq});setModelDirty(true);setUploadedFiles(prev=>({...prev,minReqQty:file.name}));addChange(`New DS Floor Qty uploaded: ${Object.keys(mrq).length} SKUs`);setUploading(null);e.target.value="";},[saveTeamData,setModelDirty,addChange]);
   // ── SKU x DS Ceilings ──────────────────────────────────────────────────────

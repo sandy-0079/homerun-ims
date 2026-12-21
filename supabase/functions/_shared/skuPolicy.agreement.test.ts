@@ -73,6 +73,11 @@ describe("skuPolicy — the Zoho api_names are the ones that exist", () => {
     expect(deno.CF_MOVE).toBe("cf_move");
   });
 
+  it("pins Hyderabad's cf_hyd_purchase and cf_hyd_move verbatim (field definitions 2026-12-21)", () => {
+    expect(deno.CF_HYD_PURCHASE).toBe("cf_hyd_purchase");
+    expect(deno.CF_HYD_MOVE).toBe("cf_hyd_move");
+  });
+
   it("does not use the label-derived name someone would guess", () => {
     expect(deno.CF_PURCHASE).not.toBe("cf_purchase");
   });

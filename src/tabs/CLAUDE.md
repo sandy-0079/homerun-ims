@@ -179,10 +179,10 @@ called *Download*. Removing it also retired `outputRows`, `outputScrollTop` and 
 
 | card | file | shape |
 |---|---|---|
-| **PO Team Download** (orange, leftmost) | `PO_Targets_<today>_demand-thru-<date>.csv` | **26 cols** (8 live stores) · all master SKUs |
+| **PO Team Download** (orange, leftmost) | `PO_Targets_<today>_demand-thru-<date>.csv` | **28 cols** (8 live stores) · all master SKUs |
 | Tool Output — DS Level | `IMS_Output_DS.csv` | 15 cols · unchanged |
 | Tool Output — DC | `IMS_Output_DC.csv` | 5 cols · unchanged |
-| SKU Master | `SKU_Master.csv` | **10 cols** · Status normalised · `Purchase`/`Move` after Status |
+| SKU Master | `SKU_Master.csv` | **12 cols** · Status normalised · `Purchase`/`Move` after Status · `HYD Purchase`/`HYD Move` last |
 | **Zero Sale SKUs** (row 2, under PO) | `Zero_Sale_SKUs_L<N>D_<from>_to_<to>.csv` | **9 cols** · 3 buttons (60/75/90 Days) |
 | **Inner Case Pack - Mid Mile** (row 2) | `Inner_Case_Pack_Mid_Mile_<date>.csv` | **6 cols** · all master SKUs |
 | **Purchase Prices** (row 2) | `Purchase_Prices_<date>.csv` | **6 cols** · all master SKUs |
@@ -207,13 +207,16 @@ master SKU, Category → Brand → Name with **uncategorised last**. Gated on th
 `src/poTargetsCsv.js` — `PO_CSV_HEADERS`:
 ```
 Item Name · Inventorised At · SKU · Category · Brand · Status ·
-DC Min · DC Max · DS01 Min · DS01 Max · … · DS08 Min · DS08 Max · Purchase · Move
+DC Min · DC Max · DS01 Min · DS01 Max · … · DS08 Min · DS08 Max · BLR_Purchase · BLR_Move · HYD_Purchase · HYD_Move
 ```
+**2026-12-21: `Purchase`/`Move` were RENAMED IN PLACE to `BLR_Purchase`/`BLR_Move` (no position moved) and
+`HYD_Purchase`/`HYD_Move` appended.** All four are the plain Zoho flags normalised Yes/No; the Min/Max
+columns carry the effect. Spec `docs/superpowers/specs/2026-12-21-hyd-purchase-move-design.md`.
 (Corrected 2026-11-10: this block said it ended at `DS06 Max`, stale since Purchase/Move were appended
 and DS07/DS08 went live.) The DS block is `liveDsList(params)`; a store going live inserts its pair
-there and shifts Purchase/Move right, announced to the PO team.
+there and shifts the four tag columns right, announced to the PO team.
 The PO team's Google Sheet formulas key on column **POSITION**, so reordering or inserting a column
-**produces wrong purchase orders, not an error**. Anything else added later goes **AFTER `Move`**,
+**produces wrong purchase orders, not an error**. Anything else added later goes **AFTER `HYD_Move`**,
 the same rule as the Stock Health CSV's two appended columns. `poTargetsCsv.test.js` pins the literal
 order, so a reorder fails loudly.
 - **⚠ Derive indices, never hardcode them.** Inserting `Brand` after `Category` on 2026-08-03 shifted all
@@ -227,17 +230,20 @@ order, so a reorder fails loudly.
   the older files gave no way to do. A stable row set also stops formulas shifting when a SKU is
   deactivated.
 - Read-only re-check any time: `npx vite-node scripts/verify-po-csv.mjs` — asserts the header, that
-  **every** row has exactly the header's column count, 26 today (one unescaped comma in an item name would shift that row alone),
+  **every** row has exactly the header's column count, 28 today (one unescaped comma in an item name would shift that row alone),
   and that the structural zeros hold.
 
 ### Hyderabad PO file — `PO_Hyderabad_<YYYY-MM-DD>.csv` (branch `hyderabad-hyds01`, 2026-11-10)
 `src/hyd/hydPoCsv.js` (`HYD_PO_CSV_HEADERS`), shown only in the Hyderabad shell (`src/tabs/hyd/`).
-**Frozen 9-column header**, same rules as above, and only ever appended:
-`Item Name · Inventorised At · SKU · Category · Brand · Status · HYDS01 Min · HYDS01 Max · Purchase`.
-There is no `Move`, because Hyderabad has no DC. The PO team keeps a separate Hyderabad sheet.
-- **`Purchase` is Hyderabad's EFFECTIVE decision, from `hydPurchaseOf`** (`src/hyd/hydEngine.js`), not
-  Zoho's field (that holds Bangalore's decision). Floor row → Yes · inactive → No · no floor while
-  floors-only → No · after the Engine flip → Zoho's value. The PO, the screens and the pass all call it.
+**Frozen header**, same rules as above, and only ever appended (12 columns since 2026-12-21):
+`Item Name · Inventorised At · SKU · Category · Brand · Status · HYDS01 Min · HYDS01 Max · HYD_Purchase ·
+BLR_Purchase · BLR_Move · HYD_Move`. The PO team keeps a separate Hyderabad sheet.
+- **⚠ The tag columns are the PLAIN Zoho flags since 2026-12-21** (`Purchase` renamed in place to
+  `HYD_Purchase`). Before, that column was IMS's *effective* decision (`hydPurchaseOf`: inactive or
+  no-floor-while-floors-only ⇒ No) — **2,498 of 3,483 rows read `No` that now read `Yes`** until ops sets
+  HYD_PURCHASE in Zoho. Their Min/Max is still 0/0; the targets carry the outcome, as in Bangalore.
+- `HYD_PURCHASE = OFF` ⇒ Pati 0/0 **even over a floor row** (same as Bangalore). `HYD_MOVE` is display
+  only — no DC, so no arc for it to act on. Bangalore's Purchase/Move no longer reach Pati.
 - Not gated on demand freshness yet: floors-only targets read no demand (Open Work #45).
 
 ### ⚠ Status is normalised — and four spellings were live

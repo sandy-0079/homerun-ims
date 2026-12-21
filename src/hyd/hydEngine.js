@@ -11,9 +11,10 @@
 //
 // logicTag values on `stores.HYDS01` (pinned by hydEngine.test.js):
 //   "Inactive in Zoho"          Zoho status not "active" (or SKU absent) → 0/0, both modes
+//   "Flag: HYD_PURCHASE=OFF"    Zoho HYD_PURCHASE is OFF → 0/0, both modes, BEATS a floor
+//                               (same as Bangalore's Purchase=OFF, a later pass than floors)
 //   "Hyd Floor"                 floors-only, target = the floor
 //   "Out of range"              floors-only, no floor → 0/0
-//   "Flag: Purchase=OFF"        engine mode, no floor, Purchase=OFF       → 0/0
 //   "Flag: Supplier"            engine mode, no floor, Inventorised At=Supplier → 0/0
 //   "Flag: Dead Stock"          engine mode, no floor, on the Dead Stock list → 0/0
 //   "Hyd Floor (beats engine)"  engine mode, the floor exceeds engine+buffer on Min or Max
@@ -24,7 +25,7 @@
 import { runEngine } from "../engine/runEngine.js";
 import { hydRowsOnly } from "../city.js";
 import { isFloorsOnly } from "./hydParams.js";
-import { normalisePolicy, isPolicyNo, POLICY_NO, POLICY_YES } from "../skuPolicy.js";
+import { isPolicyNo, POLICY_NO, POLICY_YES } from "../skuPolicy.js";
 
 const STORE = "HYDS01";
 const ENGINE_DS = "DS01";
@@ -48,17 +49,21 @@ const floorAt = (floors, sku) => floors?.[sku]?.[STORE];
 const hasFloorOf = f => !!f && ((f.min || 0) > 0 || (f.max || 0) > 0);
 
 /**
- * Hyderabad's EFFECTIVE Purchase decision (spec §3.6). The one place it is decided;
- * the PO CSV, the screens and this pass all call it.
+ * Hyderabad's EFFECTIVE Purchase decision (spec §3.6, revised 2026-12-21 when Zoho
+ * gained its own `HYD_PURCHASE` field, `cf_hyd_purchase` → `skuMaster[sku].hydPurchase`).
+ * Same rule as Bangalore: an explicit OFF wins over the floor sheet. Bangalore's
+ * `purchase` is deliberately NOT read — it no longer reaches Pati (closes the §3.6 gap).
+ * The PO CSV shows the plain Zoho flag instead; this is the outcome the numbers carry.
  * @param {{skuMaster:object, floors:object, floorsOnly:boolean}} ctx
  * @returns {"Yes"|"No"}
  */
 export function hydPurchaseOf(sku, { skuMaster, floors, floorsOnly }) {
   const meta = skuMaster?.[sku];
   if (!isActive(meta)) return POLICY_NO;
+  if (isPolicyNo(meta.hydPurchase)) return POLICY_NO;
   if (hasFloorOf(floorAt(floors, sku))) return POLICY_YES;
   if (floorsOnly) return POLICY_NO;
-  return normalisePolicy(meta.purchase);
+  return POLICY_YES;
 }
 
 /** Lead-time buffer then order cycle; the cycle term uses the post-buffer Min (§3.3). */
@@ -114,7 +119,7 @@ function remapPlywood(cfg) {
 
 /**
  * @returns {{results:object, report:{inactiveFloored:string[], overrides:{sku:string,reason:string}[],
- *   outOfRangeSales:string[], unknownFloorSkus:string[]}}}
+ *   outOfRangeSales:string[], unknownFloorSkus:string[], hydPurchaseOffFloored:string[]}}}
  */
 export function runHydEngine({ invoiceData, skuMaster, priceData, deadStock, floors, hydParams, hydPlywood }) {
   const inv = invoiceData || [];
@@ -146,7 +151,7 @@ export function runHydEngine({ invoiceData, skuMaster, priceData, deadStock, flo
   const raw = runEngine(hydEngineRows(inv, windowDates), neutraliseMaster(master), {}, priceData || {}, new Set(), {}, p, {});
 
   const results = {};
-  const report = { inactiveFloored: [], overrides: [], outOfRangeSales: [], unknownFloorSkus: [] };
+  const report = { inactiveFloored: [], overrides: [], outOfRangeSales: [], unknownFloorSkus: [], hydPurchaseOffFloored: [] };
 
   for (const [sku, meta] of Object.entries(master)) {
     const eng = raw[sku]?.stores?.[ENGINE_DS] ?? { min: 0, max: 0 };
@@ -157,8 +162,10 @@ export function runHydEngine({ invoiceData, skuMaster, priceData, deadStock, flo
     const hasFloor = hasFloorOf(f);
     const fMin = hasFloor ? f.min || 0 : 0, fMax = hasFloor ? f.max || 0 : 0;
 
+    // Supplier and Dead Stock keep the original Hyderabad rule (a floor row beats them).
+    // Purchase is no longer one of these flags: Hyderabad's own HYD_PURCHASE is applied
+    // below as a hard stop, and Bangalore's Purchase does not reach Pati at all.
     const flags = [];
-    if (isPolicyNo(meta?.purchase)) flags.push("Purchase=OFF");
     if (isSupplier(meta)) flags.push("Supplier");
     if (dead.has(sku)) flags.push("Dead Stock");
 
@@ -166,6 +173,9 @@ export function runHydEngine({ invoiceData, skuMaster, priceData, deadStock, flo
     if (!isActive(meta)) {
       min = 0; max = 0; logicTag = "Inactive in Zoho"; source = "none";
       if (hasFloor) report.inactiveFloored.push(sku);
+    } else if (isPolicyNo(meta?.hydPurchase)) {
+      min = 0; max = 0; logicTag = "Flag: HYD_PURCHASE=OFF"; source = "none";
+      if (hasFloor) report.hydPurchaseOffFloored.push(sku);
     } else {
       if (hasFloor) for (const reason of flags) report.overrides.push({ sku, reason });
       if (floorsOnly) {

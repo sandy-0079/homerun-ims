@@ -391,6 +391,46 @@ describe("mapItemsToMaster — Purchase / Move policy", () => {
     expect(report.policyFromZoho).toEqual({ purchase: 0, move: 0 });
   });
 
+  describe("Hyderabad's own pair — cf_hyd_purchase (ON/OFF) and cf_hyd_move (Yes/No)", () => {
+    it("reads both, canonicalised, into hydPurchase/hydMove — never into Bangalore's keys", () => {
+      const { master, report } = mapItemsToMaster([it_({ cf_hyd_purchase: "OFF", cf_hyd_move: "No" })], {});
+      expect(master.A.hydPurchase).toBe("No");
+      expect(master.A.hydMove).toBe("No");
+      // ⚠ The whole Bangalore no-change guarantee: the Hyderabad fields must not leak.
+      expect(master.A.purchase).toBe("Yes");
+      expect(master.A.move).toBe("Yes");
+      expect(report.policyFromZoho).toEqual({ purchase: 0, move: 0 });
+      expect(report.policyNo).toEqual({ purchase: 0, move: 0 });
+      expect(report.hydPolicy.fromZoho).toEqual({ hydPurchase: 1, hydMove: 1 });
+      expect(report.hydPolicy.no).toEqual({ hydPurchase: 1, hydMove: 1 });
+    });
+
+    it("and Bangalore's fields never leak into Hyderabad's", () => {
+      const { master } = mapItemsToMaster([it_({ cf_purchase_status: "OFF", cf_move: "No" })], {});
+      expect(master.A.hydPurchase).toBe("Yes");
+      expect(master.A.hydMove).toBe("Yes");
+    });
+
+    it("blank is Yes, ON is Yes, and a guessed name (cf_hyd_purchase_status) is not read", () => {
+      expect(mapItemsToMaster([it_()], {}).master.A.hydPurchase).toBe("Yes");
+      expect(mapItemsToMaster([it_({ cf_hyd_purchase: "ON" })], {}).master.A.hydPurchase).toBe("Yes");
+      expect(mapItemsToMaster([it_({ cf_hyd_purchase_status: "OFF" })], {}).master.A.hydPurchase).toBe("Yes");
+    });
+
+    it("falls back to the stored value when Zoho is blank, and Zoho overrides it", () => {
+      const current = { A: { sku: "A", hydPurchase: "No", hydMove: "No" } };
+      const blank = mapItemsToMaster([it_()], current);
+      expect(blank.master.A.hydPurchase).toBe("No");
+      expect(blank.report.hydPolicy.fromStored).toEqual({ hydPurchase: 1, hydMove: 1 });
+      expect(mapItemsToMaster([it_({ cf_hyd_purchase: "ON" })], current).master.A.hydPurchase).toBe("Yes");
+    });
+
+    it("reports an unrecognised value by its Hyderabad field name", () => {
+      const { report } = mapItemsToMaster([it_({ cf_hyd_purchase: "false" })], {});
+      expect(report.policyUnrecognised).toEqual([{ sku: "A", field: "hydPurchase", value: "false" }]);
+    });
+  });
+
   it("lets a Zoho value override a stored one", () => {
     const current = { A: { sku: "A", purchase: "No", move: "No" } };
     const { master } = mapItemsToMaster([it_({ cf_purchase_status: "ON", cf_move: "Yes" })], current);

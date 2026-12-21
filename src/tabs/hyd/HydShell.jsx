@@ -178,7 +178,7 @@ export default function HydShell(props) {
           downloadsDisabled={hydReadFailed(hydState)} filePrefix="Hyderabad_"
           poCard={{
             title: "PO — Hyderabad (HYDS01 Pati)",
-            note: <>Every master SKU with <b>Pati&apos;s Min/Max</b> and Hyderabad&apos;s effective Purchase decision. Targets only — no stock. Mode: <b>{isFloorsOnly(hydState.hydParams, "HYDS01") ? "Floors only" : "Engine"}</b>.</>,
+            note: <>Every master SKU with <b>Pati&apos;s Min/Max</b> and the four Purchase/Move tags from Zoho (HYD_PURCHASE = OFF shows as 0/0). Targets only — no stock. Mode: <b>{isFloorsOnly(hydState.hydParams, "HYDS01") ? "Floors only" : "Engine"}</b>.</>,
             columns: HYD_PO_CSV_HEADERS.length,
             build: () => buildHydPoCsv({ skuMaster: props.skuMaster, hydResults: hydRun?.results, floors: hydState.floors, hydParams: hydState.hydParams }),
             filename: () => hydPoCsvFilename(todayLocalIso()),

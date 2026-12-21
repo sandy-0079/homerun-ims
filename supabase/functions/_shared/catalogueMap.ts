@@ -44,7 +44,7 @@
 const NOT_ACTIVE = "Inactive"; // matches the live master's spelling
 
 import {
-  CF_PURCHASE, CF_MOVE, POLICY_YES, POLICY_NO,
+  CF_PURCHASE, CF_MOVE, CF_HYD_PURCHASE, CF_HYD_MOVE, POLICY_YES, POLICY_NO,
   isPolicyNo, isUnrecognisedPolicy, normalisePolicy,
 } from "./skuPolicy.ts";
 
@@ -55,6 +55,9 @@ export type MasterEntry = {
   sku: string; name: string; category: string; brand: string; status: string; inventorisedAt: string;
   // Commercial policy, canonicalised to "Yes"/"No" whichever vocabulary Zoho used.
   purchase: string; move: string;
+  // Hyderabad's own pair (2026-12-21). Bangalore's engine reads only purchase/move,
+  // so these cannot move a Bangalore number.
+  hydPurchase: string; hydMove: string;
 };
 
 // Zoho exposes item custom fields in THREE different shapes depending on the
@@ -94,6 +97,12 @@ export function mapItemsToMaster(items: any[], currentMaster: Record<string, any
   const policyFromZoho = { purchase: 0, move: 0 };
   const policyFromStored = { purchase: 0, move: 0 };
   const policyNo = { purchase: 0, move: 0 };
+  // Hyderabad's pair is counted SEPARATELY so the nightly digest, which reads the
+  // Bangalore counts by name, is unchanged. `hydPolicy.fromZoho` is the api_name
+  // detector for cf_hyd_* exactly as `policyFromZoho` is for Bangalore's.
+  const hydFromZoho = { hydPurchase: 0, hydMove: 0 };
+  const hydFromStored = { hydPurchase: 0, hydMove: 0 };
+  const hydNo = { hydPurchase: 0, hydMove: 0 };
   // Present but outside both vocabularies. Stored IN FULL, not sampled: it should be
   // empty, so if it is not, every entry matters (the statusChanged lesson — sample
   // only when the full thing is expensive AND reproducible later; this is neither).
@@ -115,17 +124,21 @@ export function mapItemsToMaster(items: any[], currentMaster: Record<string, any
   // `sync-catalogue` STRIPPING a flag set by hand through the SKU Master CSV before
   // Zoho has been populated. Same cascade as inventorisedAt above, for the same reason.
   const resolvePolicy = (
-    sku: string, field: "purchase" | "move", fromZoho: string | null, stored: unknown,
+    sku: string, field: "purchase" | "move" | "hydPurchase" | "hydMove", fromZoho: string | null, stored: unknown,
   ): string => {
     if (fromZoho !== null && isUnrecognisedPolicy(fromZoho)) {
       policyUnrecognised.push({ sku, field, value: fromZoho });
     }
+    const isHyd = field === "hydPurchase" || field === "hydMove";
+    const z = (isHyd ? hydFromZoho : policyFromZoho) as Record<string, number>;
+    const st = (isHyd ? hydFromStored : policyFromStored) as Record<string, number>;
+    const no = (isHyd ? hydNo : policyNo) as Record<string, number>;
     let out: string;
-    if (fromZoho !== null) { out = normalisePolicy(fromZoho); policyFromZoho[field]++; }
+    if (fromZoho !== null) { out = normalisePolicy(fromZoho); z[field]++; }
     else if (stored !== undefined && stored !== null && String(stored).trim() !== "") {
-      out = normalisePolicy(stored); policyFromStored[field]++;
+      out = normalisePolicy(stored); st[field]++;
     } else out = POLICY_YES;
-    if (out === POLICY_NO) policyNo[field]++;
+    if (out === POLICY_NO) no[field]++;
     return out;
   };
 
@@ -150,6 +163,8 @@ export function mapItemsToMaster(items: any[], currentMaster: Record<string, any
       inventorisedAt,
       purchase: resolvePolicy(sku, "purchase", customField(it, CF_PURCHASE), currentMaster?.[sku]?.purchase),
       move: resolvePolicy(sku, "move", customField(it, CF_MOVE), currentMaster?.[sku]?.move),
+      hydPurchase: resolvePolicy(sku, "hydPurchase", customField(it, CF_HYD_PURCHASE), currentMaster?.[sku]?.hydPurchase),
+      hydMove: resolvePolicy(sku, "hydMove", customField(it, CF_HYD_MOVE), currentMaster?.[sku]?.hydMove),
     };
 
     const invAtLower = inventorisedAt.toString().trim().toLowerCase();
@@ -178,6 +193,7 @@ export function mapItemsToMaster(items: any[], currentMaster: Record<string, any
       invAtFromZoho, invAtFromStored, newSkusDefaulted,
       absentFromZoho,
       policyFromZoho, policyFromStored, policyNo, policyUnrecognised,
+      hydPolicy: { fromZoho: hydFromZoho, fromStored: hydFromStored, no: hydNo },
       dcOnly, policyMoveNoEffect,
     },
   };

@@ -58,9 +58,11 @@ describe("the PO column contract", () => {
       "DS01 Min", "DS01 Max", "DS02 Min", "DS02 Max", "DS03 Min", "DS03 Max",
       "DS04 Min", "DS04 Max", "DS05 Min", "DS05 Max", "DS06 Min", "DS06 Max",
       // Appended 2026-09-07, AFTER DS06 Max — positions 0-19 untouched.
-      "Purchase", "Move",
+      // Renamed in place 2026-12-21 (Purchase→BLR_Purchase, Move→BLR_Move) and
+      // Hyderabad's pair appended — positions 0-21 untouched.
+      "BLR_Purchase", "BLR_Move", "HYD_Purchase", "HYD_Move",
     ]);
-    expect(buildPoCsvHeaders(LIVE6)).toHaveLength(22);
+    expect(buildPoCsvHeaders(LIVE6)).toHaveLength(24);
   });
 
   // The store universe and the trading set are different things. If these ever
@@ -74,9 +76,9 @@ describe("the PO column contract", () => {
     expect(liveDsList({ openingDSList: OPENING_DS_DEFAULT })).toEqual(LIVE6);
   });
 
-  it("puts Purchase and Move last at every store count, never mid-block", () => {
+  it("puts the four Purchase/Move tags last at every store count, never mid-block", () => {
     for (const list of [[], LIVE6, [...LIVE6, "DS07"], DS_LIST]) {
-      expect(buildPoCsvHeaders(list).slice(-2)).toEqual(["Purchase", "Move"]);
+      expect(buildPoCsvHeaders(list).slice(-4)).toEqual(["BLR_Purchase", "BLR_Move", "HYD_Purchase", "HYD_Move"]);
     }
   });
 
@@ -86,8 +88,8 @@ describe("the PO column contract", () => {
     expect(after).toHaveLength(before.length + 2);
     // Everything up to the end of the DS block is untouched: opening a store shifts
     // Purchase/Move RIGHT, which is announced, and never reorders what precedes them.
-    expect(after.slice(0, before.length - 2)).toEqual(before.slice(0, -2));
-    expect(after.slice(before.length - 2, before.length)).toEqual(["DS07 Min", "DS07 Max"]);
+    expect(after.slice(0, before.length - 4)).toEqual(before.slice(0, -4));
+    expect(after.slice(before.length - 4, before.length - 2)).toEqual(["DS07 Min", "DS07 Max"]);
   });
 
   it("derives the numeric-block bounds rather than hardcoding them", () => {
@@ -97,7 +99,7 @@ describe("the PO column contract", () => {
     // The numeric block ENDS at the last trading store — text follows it, so an
     // unbounded slice from FIRST would include "Yes"/"No".
     expect(buildPoCsvHeaders(LIVE6)[FIRST + NUM6 - 1]).toBe("DS06 Max");
-    expect(buildPoCsvHeaders(LIVE6).slice(FIRST + NUM6)).toEqual(["Purchase", "Move"]);
+    expect(buildPoCsvHeaders(LIVE6).slice(FIRST + NUM6)).toEqual(["BLR_Purchase", "BLR_Move", "HYD_Purchase", "HYD_Move"]);
   });
 
   it("PO_CSV_HEADERS covers the whole universe and so must not be shipped", () => {
@@ -112,7 +114,7 @@ describe("buildPoTargetsCsv", () => {
   it("emits a header plus one row per master SKU", () => {
     const r = rows(build({ skuMaster: master, results }));
     expect(r).toHaveLength(4);
-    expect(cells(r[0])).toHaveLength(22);
+    expect(cells(r[0])).toHaveLength(24);
   });
 
   it("places every value in its contracted column", () => {
@@ -134,19 +136,29 @@ describe("buildPoTargetsCsv", () => {
   it("escapes embedded quotes so the row cannot break mid-name", () => {
     const line = rows(build({ skuMaster: master, results }))[2];
     expect(line.startsWith('"Floor Drain 5"" x 5"""')).toBe(true);
-    expect(cells(line)).toHaveLength(22);
+    expect(cells(line)).toHaveLength(24);
   });
 
   it("quotes Brand, so a comma in a brand name cannot shift the columns", () => {
     const c = cells(rows(build({ skuMaster: master, results }))[3]);
     expect(c[4]).toBe('"Polycab, Ltd"');
-    expect(c).toHaveLength(22);
+    expect(c).toHaveLength(24);
   });
 
   it("emits an empty quoted cell for a missing Brand, never a shifted row", () => {
     const c = cells(rows(build({ skuMaster: master, results }))[2]);
     expect(c[4]).toBe('""');
-    expect(c).toHaveLength(22);
+    expect(c).toHaveLength(24);
+  });
+
+  it("carries Hyderabad's flags in the last two columns without touching Bangalore's or any number", () => {
+    const sku = Object.keys(master)[0];
+    const withHyd = { ...master, [sku]: { ...master[sku], hydPurchase: "OFF", hydMove: "No" } };
+    const before = cells(rows(build({ skuMaster: master, results }))[1]);
+    const after = cells(rows(build({ skuMaster: withHyd, results }))[1]);
+    expect(after.slice(0, -2)).toEqual(before.slice(0, -2));   // every Bangalore cell identical
+    expect(before.slice(-2)).toEqual(['"Yes"', '"Yes"']);      // blank = Yes
+    expect(after.slice(-2)).toEqual(['"No"', '"No"']);         // OFF canonicalised to No
   });
 
   it("writes 0, never blank, for stores with no target", () => {

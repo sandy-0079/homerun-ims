@@ -10,7 +10,7 @@
 // ⚠ THE ONE THING THAT MAY MOVE A POSITION IS A STORE OPENING (2026-09-18). The DS
 // block follows the TRADING stores, not `DS_LIST`, so a dark store wired weeks ahead
 // of its opening contributes nothing and every index holds. On the day it opens the
-// block grows by two and `Purchase`/`Move` shift right — which is why that day has
+// block grows by two and the four tag columns shift right — which is why that day has
 // to be one the PO team was told about. Deploying the store is free; opening it is
 // the announcement. See `openingDSList` in engine/constants.js.
 //
@@ -40,7 +40,7 @@ import { normalisePolicy } from "./skuPolicy.js";
  * that is wired but not trading contributes NO columns, so deploying DS07/DS08
  * weeks early cannot move a single index. `poTargetsCsv.test.js` pins all three
  * properties: identical bytes for the six trading stores today, Purchase/Move
- * always last, and the DS block contiguous and ascending.
+ * the four tag columns always last, and the DS block contiguous and ascending.
  *
  * ⚠ The list must never SHRINK in practice. Columns appearing shifts formulas right
  * on a day the PO team was told about; columns vanishing shifts them LEFT with no
@@ -64,8 +64,15 @@ export const buildPoCsvHeaders = (dsList = DS_LIST) => [
   // cannot tell that from "no demand". These two columns are what let it distinguish
   // a deliberate stop-buying from a SKU that simply is not selling — the same reason
   // `Inventorised At` and `Status` are columns.
-  "Purchase",
-  "Move",
+  //
+  // ⚠ RENAMED IN PLACE 2026-12-21 (`Purchase`→`BLR_Purchase`, `Move`→`BLR_Move`):
+  // the header TEXT changed, no POSITION did. Hyderabad's pair is APPENDED after them.
+  // All four are the plain Zoho flags (normalised Yes/No); the Min/Max columns show
+  // their effect. HYD_Move is display-only (Hyderabad has no DC->DS arc).
+  "BLR_Purchase",
+  "BLR_Move",
+  "HYD_Purchase",
+  "HYD_Move",
 ];
 
 /** The header for the full store universe. Kept exported because tests and
@@ -150,6 +157,9 @@ export function buildPoTargetsRows({ skuMaster, results, coreOverrides, dsList =
       // so the sheet and the targets beside them can never disagree.
       purchase: normalisePolicy(s.purchase),
       move: normalisePolicy(s.move),
+      // CSV only. The checkout push picks its fields by name and never reads these.
+      hydPurchase: normalisePolicy(s.hydPurchase),
+      hydMove: normalisePolicy(s.hydMove),
     };
   });
 }
@@ -178,6 +188,8 @@ export function buildPoTargetsCsv({ skuMaster, results, coreOverrides, dsList = 
     // Appended last — see PO_CSV_HEADERS.
     q(r.purchase),
     q(r.move),
+    q(r.hydPurchase),
+    q(r.hydMove),
   ].join(","));
 
   return [headers.map(q).join(","), ...lines].join("\n");

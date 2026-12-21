@@ -84,7 +84,7 @@ const check = (ok, label, detail = "") => {
 
 console.log("HEADER");
 check(JSON.stringify(hdr) === JSON.stringify(EXPECTED), "matches the contract for the trading stores, in order");
-check(hdr.slice(-2).join() === "Purchase,Move", "Purchase/Move remain the last two columns");
+check(hdr.slice(-4).join() === "BLR_Purchase,BLR_Move,HYD_Purchase,HYD_Move", "the four Purchase/Move tags remain the last four columns");
 check(!hdr.some((h) => /^DS\d+ /.test(h) && !LIVE.includes(h.split(" ")[0])), "no column for a store that is not trading");
 console.log(`      ${hdr.join(" | ")}`);
 

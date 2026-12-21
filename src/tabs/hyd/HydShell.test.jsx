@@ -206,18 +206,18 @@ describe("HydShell renders every tab", () => {
   it("stock health is Bangalore's screen with no floor-sheet notice (the lists moved to Upload Data)", () => {
     const report = {
       inactiveFloored: ["C"],
-      overrides: [{ sku: "A", reason: "Purchase=OFF" }],
+      overrides: [{ sku: "A", reason: "Supplier" }],
       outOfRangeSales: ["B", "Z"],
       unknownFloorSkus: ["Q"],
     };
     const html = render("stockHealth", stateFor(true), { hydRun: { results: null, report } });
-    for (const absent of ["Dismiss", "inactive in Zoho", "override Bangalore flags", "sold at Pati", "Pati floor sheet"]) expect(html).not.toContain(absent);
+    for (const absent of ["Dismiss", "inactive in Zoho", "override Supplier / Dead Stock", "sold at Pati", "Pati floor sheet"]) expect(html).not.toContain(absent);
   });
 
   it("upload is Bangalore's Upload Data: the Hyderabad floors card first and active, every other card shared", () => {
     const report = {
       inactiveFloored: ["C"],
-      overrides: [{ sku: "A", reason: "Purchase=OFF" }, { sku: "A", reason: "Supplier" }, { sku: "B", reason: "Dead Stock" }],
+      overrides: [{ sku: "A", reason: "Supplier" }, { sku: "A", reason: "Dead Stock" }, { sku: "B", reason: "Dead Stock" }],
       outOfRangeSales: ["B", "Z"],
       unknownFloorSkus: ["Q"],
     };
@@ -232,7 +232,7 @@ describe("HydShell renders every tab", () => {
     expect(html).toContain("1 SKUs sold at Pati have no floor"); // B; Z is not in the SKU master
     expect(html).toContain("⬇ Download as floor template");
     expect(html).toContain("1 floor SKUs are inactive in Zoho");
-    expect(html).toContain("2 floor SKUs override Bangalore flags"); // A deduped
+    expect(html).toContain("2 floor SKUs override Supplier / Dead Stock"); // A deduped
     expect(html).toContain("1 floor SKUs are not in the SKU master");
     expect(uploadProps.mode).toBe("hyd");
     for (const h of ["onApply", "clearData", "handleInvoice", "handleSKU", "handlePrice", "handleNSQ", "handleMRQ", "handleDead", "handleCeiling", "setShowRunConfirm"]) {
@@ -349,7 +349,7 @@ describe("HydShell renders every tab", () => {
     expect(html).toContain("SKU Master");
     expect(html).toContain("Purchase Prices");
     expect(html).toContain("⬇ PO — Hyderabad (HYDS01 Pati)");
-    expect(html).toContain("9 columns · 3 SKUs");
+    expect(html).toContain("12 columns · 3 SKUs");
     expect(html).toContain("Floors only");
     for (const absent of ["Tool Output — DC", "Inner Case Pack - Mid Mile", "Zero Sale SKUs", "PO Team Download"]) expect(html).not.toContain(absent);
     expect(toolOutputProps.dsList).toEqual(["HYDS01"]);
@@ -358,7 +358,7 @@ describe("HydShell renders every tab", () => {
     expect(toolOutputProps.poCard.filename()).toMatch(/^PO_Hyderabad_\d{4}-\d{2}-\d{2}\.csv$/);
     const hydRun = runHydEngine({ invoiceData, skuMaster, priceData, deadStock: new Set(), floors: st.floors, hydParams: st.hydParams, hydPlywood: st.hydPlywood });
     expect(toolOutputProps.poCard.build()).toBe(buildHydPoCsv({ skuMaster, hydResults: hydRun.results, floors: st.floors, hydParams: st.hydParams }));
-    expect(toolOutputProps.poCard.build().split("\n")[0]).toContain('"HYDS01 Min","HYDS01 Max","Purchase"');
+    expect(toolOutputProps.poCard.build().split("\n")[0]).toContain('"HYDS01 Min","HYDS01 Max","HYD_Purchase","BLR_Purchase","BLR_Move","HYD_Move"');
   });
 
   it("stock health: no Sync Now for Pati while its stock has never synced", () => {

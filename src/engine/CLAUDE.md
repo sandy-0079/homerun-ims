@@ -432,6 +432,14 @@ field definitions:
 |---|---|---|---|
 | Purchase | **`cf_purchase_status`** | **`ON` / `OFF`** | ON |
 | Move | `cf_move` | `Yes` / `No` | Yes |
+| HYD_PURCHASE | `cf_hyd_purchase` | `ON` / `OFF` | — |
+| HYD_MOVE | `cf_hyd_move` | `Yes` / `No` | — |
+
+- **Hyderabad's own pair (2026-12-21)** lands as `skuMaster[sku].hydPurchase` / `.hydMove`. **This engine
+  never reads them**, which is the Bangalore no-change guarantee — proven on live data with HYD_PURCHASE=OFF on
+  all 3,483 SKUs: 0 of 31,347 cells, `toTargets` and the checkout push byte-identical. They act only in
+  `src/hyd/hydEngine.js` (OFF ⇒ Pati 0/0, beating a floor; HYD_MOVE display-only). Spec
+  `docs/superpowers/specs/2026-12-21-hyd-purchase-move-design.md`.
 
 - Both are **Dropdown**, not checkbox — which is what avoids the `"false"` catastrophe below.
 - **Both carry a DEFAULT, so a wrong api_name fails INVISIBLY as that default rather than as a blank**
