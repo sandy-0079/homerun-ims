@@ -237,11 +237,17 @@ Deno.serve(async (req) => {
       return json({ ok: false, reason: "publish_failed", publishAttempts, errors: pub.errors, ...stats }, 500);
     }
 
-    // Landed and verified. Clearing the cursor/buffer is housekeeping: a failure here
-    // only means the next slot republishes the same pull (harmless), so it is logged,
-    // never allowed to turn a verified publish into an error.
-    for (const [id, table, value] of [["invoiceSyncCursor", "params", EMPTY_CURSOR], [BUFFER_ROW, "team_data", { chunks: {}, statusSeen: {} }]] as const) {
-      try { await writeRow(table, id, value); } catch (e) { console.error(`sync-invoices: post-publish clear of ${id} failed:`, String(e)); }
+    // Landed and verified. Clear the CURSOR FIRST, and the buffer ONLY if that worked.
+    // If the cursor clear fails, the next slot resumes from the stale cursor; with the
+    // buffer intact it rebuilds the identical pull and republishes it (harmless). With
+    // the buffer cleared it would publish a partial last date — the 2026-11-08 shape
+    // (Open Work #44). Neither failure may turn a verified publish into an error.
+    let cursorCleared = false;
+    try { await writeRow("params", "invoiceSyncCursor", EMPTY_CURSOR); cursorCleared = true; }
+    catch (e) { console.error("sync-invoices: post-publish cursor clear failed — buffer kept; next slot republishes the same pull:", String(e)); }
+    if (cursorCleared) {
+      try { await writeRow("team_data", BUFFER_ROW, { chunks: {}, statusSeen: {} }); }
+      catch (e) { console.error("sync-invoices: post-publish buffer clear failed (harmless; next night resets it):", String(e)); }
     }
     await setStatus({
       ok: true, phase: "published", ...stats, publishAttempts,
