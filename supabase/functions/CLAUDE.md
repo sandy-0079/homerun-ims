@@ -410,8 +410,24 @@ still gated and empty would have been wasted requests; DS08 got one the day it w
 - Each stock cron passes `{"branches":["DC","DS01"]}` in pg_net body; sync-stock reads this and fetches only those branches.
 - **Branch-level merge:** sync-stock merges `stockData[sku][ds]` at branch level on write — never replaces the full stockData object (would wipe sibling functions' branch data).
 - **Status codes:** 546 = Supabase killed the function (wall clock timeout); 500 = function caught an error and returned cleanly.
-- **⚠ supabase-js does not throw on a failed write; it returns `{error}`.** Read it on every write. `sync-invoices`'
-  `writeRow` doesn't, lost a cursor clear on 2026-11-08 and turned the digest red (Open Work #44).
+- **⚠ supabase-js does not throw on a failed write; it returns `{error}`.** Read it on every write.
+  `sync-invoices` didn't until **2026-12-30 (v8/v9, #44 closed)**: twice its ~18 MB publish failed and it
+  still wrote "PUBLISHED" — **12-27** Postgres restarted mid-write (503), **12-29** the write ran past the
+  service role's **8 s** statement timeout (57014) — so two mornings' Min/Max ran a day short under a ✅.
+  - **Now:** every write throws on error; the publish counts only if a **read-back of `payload->>syncedAt`**
+    returns the stamp just written (`_shared/invoicePublish.ts`). Up to 3 attempts in-slot, then the pull is
+    kept (`invoiceSyncCursor.publishPending`) and the **next slot retries only the write** — no Zoho calls,
+    no cooldown; a pending pull > 20 h old is discarded. Status `ok:false, reason: publish_failed` → the
+    digest reports it. Post-publish the cursor is cleared **before** the buffer, and the buffer only if that
+    worked (the 2026-11-08 stale-cursor shape).
+  - **Self-healing plan:** each night also re-pulls up to **2** of the last **7** days missing from the
+    **stored row** (never trust the status row for this — it lied both nights). `already_published` compares
+    the base plan (`publishedBasePlan`).
+  - **`service_role` statement timeout = 60 s** since 2026-12-30 (migration `20261230000001`); it used to
+    inherit `authenticator`'s 8 s. Browser `authenticated` stays 8 s (so #43's browser write is unchanged).
+  - Proven by an end-to-end harness (real bundle, fake Supabase + Zoho, 12 slots): normal night identical to
+    the old code; old code reproduces the bug; 9 failure scenarios land. Not in the repo — rebuild from the
+    2026-12-30 commits if needed. The row keeps growing: Open Work #52.
 - **Rate limit recovery:** after 429 abuse, recovery takes 60+ min. Never rapid-deploy or trigger repeated manual syncs.
 - **One manual run, then wait** — five crons share the org's Zoho limit; `_shared/syncCooldown.ts` enforces
   15 min (`force: true` bypasses it — don't). Incident 2026-07-28: `docs/CHANGELOG-ARCHIVE.md`, "Trimmed 2026-11-10".

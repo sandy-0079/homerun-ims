@@ -481,7 +481,7 @@ which numbers are taken.
 | 40 | Stock sync `per_page` probe | only safe route to a ~10-min stock cycle; never compress the stagger |
 | 43 | A failed Upload Data save is silent | a 7.5 MB row write timed out against a stock sync and the floors were lost with no error; retry + alert + no write after a failed read |
 | 41 | Split-shipment invoices (from 09-24) | **decided 2026-10-08: build** the order-line merge; spec + build plan in Open Work |
-| 44 | `sync-invoices` `writeRow` swallows Supabase errors | a silent cursor-clear failure on 2026-11-08 left a stale cursor; its `merge_unsafe` refusal turned the digest red on good data |
+| 52 | `invoice_data` is an ~18 MB single-row write | publish now verified + 60 s timeout (#44 closed); compact storage or split rows before it outgrows that |
 | 45 | Hyderabad (HYDS01) follow-ups | rollout steps, `SYNC_GROUPS`/`PULL_GROUPS` at cron time, PO freshness gate before the Engine flip; #51 HYD flag follow-ups (checkout push, digest line, Zero Sale tags, Supplier/Dead Stock asymmetry) |
 | 46 | PO-targets push rollout | preprod → **Shopify SKU-match gate** → prod, fresh token |
 | — | *Later, not urgent* | IMS reads the canonical stored result instead of recomputing client-side |
@@ -497,7 +497,7 @@ one reason: **the numbers are stable IDs that appear in commit messages and PRs,
 are never renumbered or reused** — and an index that left the file with the entries would
 let the next feature silently reuse a taken number.
 
-**Highest used: 51. `33` was never used (a gap, not a free slot, leave it). Next: 52.**
+**Highest used: 52. `33` was never used (a gap, not a free slot, leave it). Next: 53.**
 
 | # | what | shipped | live documentation |
 |---|---|---|---|
@@ -544,7 +544,7 @@ let the next feature silently reuse a taken number.
 | 41 | Split-shipment invoices | **open** | Open Work § |
 | 42 | Tool Output: Inner Case Pack - Mid Mile + Purchase Prices cards | **LIVE 2026-10-07** | `src/tabs/CLAUDE.md` Tool Output § · `src/refDataCsv.js` |
 | 43 | A failed Upload Data save is silent (floors lost 2026-10-12) | **open** | Open Work § |
-| 44 | `sync-invoices` `writeRow` swallows Supabase errors (digest red 2026-11-08) | **open** | Open Work § |
+| 44 | `sync-invoices` `writeRow` swallowed Supabase errors (digest red 11-08; Min/Max a day short 12-27, 12-29) | **closed 2026-12-30** (`sync-invoices` v9 + `service_role` 60 s) | archive, Closed open-work items · `supabase/functions/CLAUDE.md` |
 | 45 | Hyderabad (HYDS01 Pati) follow-ups | **open** | Open Work § · spec in `docs/superpowers/specs/` |
 | 46 | PO-targets push to checkout API | built 2026-12-05 · **off until env set** | root § Engine |
 | 47 | Bangalore Apply after a failed params read (defaults hit prod 2026-12-09) | **open** (S1 plan written, parked) | Open Work § · spec + plan in `docs/superpowers/` |
@@ -552,6 +552,7 @@ let the next feature silently reuse a taken number.
 | 49 | Staff-only access: DB lockdown + IMS self-serve sign-in + TO access allowlist | **LIVE 2026-12-14/15** | root § Stack & Credentials · `supabase/functions/CLAUDE.md` § create-to · spec in `docs/superpowers/specs/` |
 | 50 | Access follow-ups | **open** | Open Work § |
 | 51 | HYD_PURCHASE / HYD_MOVE — Hyderabad's own Zoho policy flags; 4 tags in both PO files | **LIVE 2026-12-21** (frontend + `sync-catalogue` v13; first HYD values land the 21:55 IST run) | `src/tabs/CLAUDE.md` PO § · `src/engine/CLAUDE.md` Purchase/Move § · spec in `docs/superpowers/specs/` |
+| 52 | `invoice_data` single-row size (~18 MB, growing) | **open** | Open Work § |
 
 
 ## Deferred

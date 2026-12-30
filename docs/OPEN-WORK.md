@@ -335,12 +335,15 @@ Tests first. Later: stock keys in their own row (as #13 did for invoices).
 alert + revert state to stored; scope = Upload Data writes (`global`, `invoice_data`, `uploadProvenance`).
 **Workaround:** no Clear before upload; avoid sync windows; reload + check before Apply.
 
-### 44. `sync-invoices` `writeRow` swallows Supabase errors (digest red 2026-11-08)
-`writeRow` never reads `{error}`. **2026-11-08:** after a good publish the cursor-clear write timed out
-silently; the buffer was already empty, so the next slot drained a **stale cursor** over nothing, refused
-`merge_unsafe`, and that refusal **overwrote `invoiceSyncStatus`** — digest red on good data. Manual
-cursor reset applied. **Fix (not started):** `writeRow` checks `{error}` and throws/logs; publish clears
-the **cursor before the buffer**. Same class as #43: a failed write nobody sees.
+### 52. `team_data/invoice_data` is an ~18 MB single-row write, and growing (logged 2026-12-30)
+Each nightly publish rewrites the whole row in ONE upsert (~8 s on Micro). At the old 8 s service-role
+timeout it failed on 2026-12-29; the timeout is now 60 s and the publish is verified + retried (#44 closed),
+so this is headroom, not an outage. It grows with Pati and volume (8.6 MB Aug → 17.8 MB Dec).
+- **Options, cheapest first:** compact storage (rows as arrays, not 6-key objects ≈ −60%) — but **every
+  reader** of `invoiceData` changes (App load, `api/run-engine.js`, Zero Sale, scripts, the round-trip
+  test); or split by month into several rows. Either is a project with a frozen-snapshot replay.
+- Also unexplained: the **2026-12-27 21:15 UTC Postgres restart** ("not properly shut down"). If it recurs,
+  check the memory graph — a large write on Micro is a suspect, not a finding.
 
 ### 41. Split-shipment invoices — DECIDED 2026-10-08: build the merge (not started)
 **From 2026-09-24 Zoho raises one invoice per shipment.** The engine counts one invoice **line** as one

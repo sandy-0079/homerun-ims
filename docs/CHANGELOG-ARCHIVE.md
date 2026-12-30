@@ -743,6 +743,20 @@ read is no longer "missing" — it disables Hyderabad downloads and saves.
 Moved **verbatim** out of `docs/OPEN-WORK.md` on 2026-09-28. They were kept there "for the reasoning",
 and the reasoning is archive material. The IDs stay taken; see the index in root `CLAUDE.md`.
 
+### 44. ✅ CLOSED 2026-12-30 — `sync-invoices` `writeRow` swallowed Supabase errors
+Original entry (verbatim below the line) predicted the class; it then struck twice: **2026-12-27** a Postgres
+restart mid-publish (503) and **2026-12-29** a statement timeout (8 s, 57014) — both reported "PUBLISHED",
+both left Min/Max a day short. Fixed by verified + retried publish, `publishPending` retry by the next slot,
+a self-healing plan (refills missing recent days from the stored row) and `service_role` timeout 60 s.
+Details: `supabase/functions/CLAUDE.md`. Follow-up: Open Work #52 (row size).
+
+> ### 44. `sync-invoices` `writeRow` swallows Supabase errors (digest red 2026-11-08)
+> `writeRow` never reads `{error}`. **2026-11-08:** after a good publish the cursor-clear write timed out
+> silently; the buffer was already empty, so the next slot drained a **stale cursor** over nothing, refused
+> `merge_unsafe`, and that refusal **overwrote `invoiceSyncStatus`** — digest red on good data. Manual
+> cursor reset applied. **Fix (not started):** `writeRow` checks `{error}` and throws/logs; publish clears
+> the **cursor before the buffer**. Same class as #43: a failed write nobody sees.
+
 ### 27. ✅ CLOSED 2026-10-07 — `params/binLocations` was rot (98.3% unjoinable)
 Rebuilt by the TO tool against current SKU codes on 2026-08-08 (1,345 SKUs), refreshed 2026-09-08,
 and on 2026-10-07 moved to the DC team's **"DC Bin Location" Google Sheet** as its source
