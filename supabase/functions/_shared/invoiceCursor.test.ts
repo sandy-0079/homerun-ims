@@ -108,3 +108,77 @@ describe("advance", () => {
     expect(r.status).not.toBe("complete");
   });
 });
+
+import { missingRecentDates, pendingAction, shouldRetryPublish } from "./invoiceCursor.ts";
+
+describe("missingRecentDates — the self-healing plan", () => {
+  const opts = { lookbackDays: 7, max: 2, notBefore: "2026-07-01" };
+  // The live state on the morning of 2026-12-30: 12-27 and 12-29 never landed.
+  const stored = ["2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26", "2026-12-28"];
+
+  it("finds the days the stored row lacks, newest first", () => {
+    expect(missingRecentDates(stored, "2026-12-30", opts)).toEqual(["2026-12-29", "2026-12-27"]);
+  });
+
+  it("tonight's real plan: 12-27 is already the D-3 recheck, so only 12-29 is added", () => {
+    expect(missingRecentDates(stored, "2026-12-30", { ...opts, exclude: ["2026-12-30", "2026-12-27"] }))
+      .toEqual(["2026-12-29"]);
+  });
+
+  it("never adds yesterday itself — it is not pulled yet by definition", () => {
+    expect(missingRecentDates([], "2026-12-30", opts)).not.toContain("2026-12-30");
+  });
+
+  it("a healthy row adds nothing (normal nights are unchanged)", () => {
+    const full = ["2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26", "2026-12-27", "2026-12-28", "2026-12-29"];
+    expect(missingRecentDates(full, "2026-12-30", opts)).toEqual([]);
+  });
+
+  it("caps the refill so a long outage spreads over several nights", () => {
+    expect(missingRecentDates([], "2026-12-30", opts)).toHaveLength(2);
+  });
+
+  it("only looks back lookbackDays", () => {
+    const allButOld = ["2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26", "2026-12-27", "2026-12-28", "2026-12-29"];
+    expect(missingRecentDates(allButOld, "2026-12-30", opts)).toEqual([]); // 12-22 and older are out of reach
+  });
+
+  it("never asks for a date before the org existed", () => {
+    expect(missingRecentDates([], "2026-07-02", opts)).toEqual(["2026-07-01"]);
+  });
+
+  it("crosses month and year boundaries", () => {
+    expect(missingRecentDates(["2026-12-31"], "2027-01-02", { ...opts, max: 3 })).toEqual(["2027-01-01", "2026-12-30", "2026-12-29"]);
+  });
+});
+
+describe("pendingAction — a failed publish is retried by the next slot", () => {
+  const now = at("2026-12-30T22:15:00Z");
+  const H = 3600_000;
+  it("no pending publish → normal flow", () => {
+    expect(pendingAction({}, now, 20 * H)).toBe("none");
+    expect(pendingAction({ publishPending: false, pendingSince: "2026-12-30T22:05:00Z" }, now, 20 * H)).toBe("none");
+  });
+  it("a recent pending publish is retried", () => {
+    expect(pendingAction({ publishPending: true, pendingSince: "2026-12-30T22:05:00Z" }, now, 20 * H)).toBe("publish");
+  });
+  it("a stale pending publish is discarded, never published over a newer night", () => {
+    expect(pendingAction({ publishPending: true, pendingSince: "2026-12-29T22:05:00Z" }, now, 20 * H)).toBe("discard");
+  });
+  it("a pending flag with no or garbage timestamp is discarded, not trusted", () => {
+    expect(pendingAction({ publishPending: true }, now, 20 * H)).toBe("discard");
+    expect(pendingAction({ publishPending: true, pendingSince: "not a date" }, now, 20 * H)).toBe("discard");
+  });
+});
+
+describe("shouldRetryPublish", () => {
+  const p = { maxAttempts: 3, startBudgetMs: 75_000 };
+  it("retries while attempts and time remain", () => {
+    expect(shouldRetryPublish(1, 20_000, p)).toBe(true);
+    expect(shouldRetryPublish(2, 40_000, p)).toBe(true);
+  });
+  it("stops at the attempt cap", () => { expect(shouldRetryPublish(3, 10_000, p)).toBe(false); });
+  it("stops when the next attempt would start too late for the wall clock", () => {
+    expect(shouldRetryPublish(1, 80_000, p)).toBe(false);
+  });
+});

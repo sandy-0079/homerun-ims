@@ -64,7 +64,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { zohoFetchWithRetry } from "../_shared/zohoClient.ts";
 import { mapInvoiceToRows, assessCoverage, type InvoiceRow } from "../_shared/invoiceMap.ts";
 import { mergeInvoiceRows } from "../_shared/invoiceMerge.ts";
-import { planNightDates, sliceToFetch, advance, type DateProgress } from "../_shared/invoiceCursor.ts";
+import { planNightDates, sliceToFetch, advance, missingRecentDates, pendingAction, type DateProgress } from "../_shared/invoiceCursor.ts";
+import { writeTargetVerified } from "../_shared/invoicePublish.ts";
 import { shouldRun } from "../_shared/syncCooldown.ts";
 
 const BASE = "https://www.zohoapis.in/inventory/v1";
@@ -83,6 +84,10 @@ const UNKNOWN_SKU_LIMIT = 1;       // % — healthy runs measure 0.02-0.1%
 const ORG_FIRST_DATE = "2026-07-01";
 const COOLDOWN_MS = 15 * 60_000;
 const REPUBLISH_GUARD_MS = 12 * 3600_000;
+// Self-healing plan + publish retry (2026-12-30) — see invoiceCursor.ts / invoicePublish.ts.
+const GAP_LOOKBACK_DAYS = 7;          // re-pull any of the last 7 days the stored row lacks…
+const GAP_MAX_PER_NIGHT = 2;          // …at most 2 extra per night (~3 extra slots of 12)
+const PENDING_MAX_AGE_MS = 20 * 3600_000; // a pull unpublished this long is discarded, not published
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -97,6 +102,13 @@ type Cursor = {
   done: string[];
   plan: string[];
   degradedDates: string[];  // dates published with a tolerated (reported) row loss
+  // Set when the pull finished but the publish write failed: the next slot only
+  // retries the write (rows are still in the buffer). See pendingAction.
+  publishPending?: boolean;
+  pendingSince?: string | null;
+  publishAttempts?: number;
+  gapDates?: string[];      // dates added by the self-healing plan, for the report
+  basePlan?: string[];      // the plan before gap dates — what "already published" compares
 };
 
 async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {
@@ -127,11 +139,26 @@ Deno.serve(async (req) => {
 
   const readRow = async (table: string, id: string) =>
     (await supabase.from(table).select("payload").eq("id", id).maybeSingle()).data?.payload ?? null;
+  // ⚠ supabase-js does NOT throw on a failed write — it returns { error }. Until
+  // 2026-12-30 this helper discarded it, so a cancelled publish was reported as
+  // "PUBLISHED" (2026-12-27, 2026-12-29; Open Work #44). Every write now THROWS on
+  // error, which lands in the outer catch (status ok:false) and leaves the cursor
+  // where it was, so the next slot redoes the step. Buffer keys are idempotent, so a
+  // redone chunk can never double-count.
   const writeRow = async (table: string, id: string, payload: unknown) => {
-    if (!dryRun) await supabase.from(table).upsert({ id, payload });
+    if (dryRun) return;
+    const { error } = await supabase.from(table).upsert({ id, payload });
+    if (error) throw new Error(`write ${table}/${id} failed: ${error.message || JSON.stringify(error)}`);
   };
-  const setStatus = (extra: Record<string, unknown>) =>
-    writeRow("params", "invoiceSyncStatus", { ...extra, at: new Date().toISOString(), dryRun });
+  // The status row is a report, not data: a failure to write it is logged, never
+  // allowed to turn a good publish into an error (or mask the real error).
+  const setStatus = async (extra: Record<string, unknown>) => {
+    try {
+      await writeRow("params", "invoiceSyncStatus", { ...extra, at: new Date().toISOString(), dryRun });
+    } catch (e) {
+      console.error("sync-invoices: status write failed:", String(e));
+    }
+  };
 
   const expand = (from: string, to: string) => {
     const out: string[] = [];
@@ -139,6 +166,91 @@ Deno.serve(async (req) => {
       out.push(d.toISOString().slice(0, 10));
     }
     return out;
+  };
+
+  const EMPTY_CURSOR: Cursor = { pending: [], current: null, done: [], plan: [], degradedDates: [] };
+
+  // Guard, then publish in ONE verified write. Shared by the slot that finishes the
+  // pull and by a later slot retrying a failed publish (cursor.publishPending).
+  // deno-lint-ignore no-explicit-any
+  const publishPull = async (cursor: Cursor, buf: any) => {
+    const rowsFor = (d: string): InvoiceRow[] =>
+      Object.entries(buf?.chunks ?? {}).filter(([k]) => k.startsWith(`${d}|`)).flatMap(([, v]) => v as InvoiceRow[]);
+    const allRows: InvoiceRow[] = cursor.done.flatMap(rowsFor);
+
+    const global = await readRow("team_data", "global");
+    const known = new Set(Object.keys(global?.skuMaster || {}));
+    const coverage = assessCoverage(allRows, known, UNKNOWN_SKU_LIMIT);
+
+    const target = await readRow("team_data", TARGET_ROW);
+    const existing: InvoiceRow[] = target?.invoiceData || [];
+    const { rows: merged, report } = mergeInvoiceRows(existing, allRows, cursor.done, retention);
+
+    const pinPct = allRows.length ? Math.round(allRows.filter((r) => r.pin).length / allRows.length * 100) : 0;
+    const stats = {
+      plan: cursor.plan, dates: cursor.done, degradedDates: cursor.degradedDates, gapDates: cursor.gapDates ?? [],
+      rowsFetched: allRows.length,
+      pinPct, coverage, merge: report, statusSeen: buf?.statusSeen ?? {},
+      elapsedSec: Math.round((Date.now() - started) / 1000),
+    };
+
+    if (!coverage.ok || !report.safe) {
+      const reason = !coverage.ok ? "coverage_check_failed" : "merge_unsafe";
+      await writeRow("params", "invoiceSyncCursor", EMPTY_CURSOR);
+      await setStatus({ ok: false, reason, ...stats });
+      console.error(`sync-invoices: ${reason} — target untouched`, JSON.stringify({ coverage, report }));
+      return json({ ok: false, reason, ...stats }, 500);
+    }
+
+    // The single, atomic publish. Before it the target holds the previous complete
+    // pull; after it, the new one — no in-between state for a reader. It counts ONLY
+    // if the write returns no error AND a read-back returns this exact syncedAt.
+    const syncedAt = new Date().toISOString();
+    const payload = { invoiceData: merged, syncedAt, dates: cursor.done };
+    const pub = dryRun ? { ok: true, attempts: 0, errors: [] as string[] } : await writeTargetVerified(syncedAt, started, {
+      writeTarget: async () => {
+        const { error } = await supabase.from("team_data").upsert({ id: TARGET_ROW, payload });
+        return { error: error ? (error.message || JSON.stringify(error)) : null };
+      },
+      readBackSyncedAt: async () => {
+        const { data, error } = await supabase.from("team_data")
+          .select("syncedAt:payload->>syncedAt").eq("id", TARGET_ROW).maybeSingle();
+        return { value: (data as { syncedAt?: string } | null)?.syncedAt ?? null, error: error ? (error.message || JSON.stringify(error)) : null };
+      },
+      sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+      now: () => Date.now(),
+    });
+    const publishAttempts = (cursor.publishAttempts ?? 0) + pub.attempts;
+
+    if (!pub.ok) {
+      // Keep the pull: the next slot retries just the write. If even this cursor write
+      // fails, the stored cursor still points at the last chunk, so the next slot
+      // refetches that one chunk (idempotent) and publishes — self-healing either way.
+      try {
+        await writeRow("params", "invoiceSyncCursor", {
+          ...cursor, pending: [], current: null, publishPending: true,
+          pendingSince: cursor.pendingSince ?? new Date().toISOString(), publishAttempts,
+        });
+      } catch (e) { console.error("sync-invoices: could not mark publish pending:", String(e)); }
+      await setStatus({ ok: false, reason: "publish_failed", publishPending: true, publishAttempts, publishErrors: pub.errors.slice(-3), ...stats });
+      console.error(`sync-invoices: PUBLISH FAILED for ${cursor.done.join(", ")} after ${pub.attempts} attempt(s) — target untouched, next slot retries: ${pub.errors.join(" | ")}`);
+      return json({ ok: false, reason: "publish_failed", publishAttempts, errors: pub.errors, ...stats }, 500);
+    }
+
+    // Landed and verified. Clearing the cursor/buffer is housekeeping: a failure here
+    // only means the next slot republishes the same pull (harmless), so it is logged,
+    // never allowed to turn a verified publish into an error.
+    for (const [id, table, value] of [["invoiceSyncCursor", "params", EMPTY_CURSOR], [BUFFER_ROW, "team_data", { chunks: {}, statusSeen: {} }]] as const) {
+      try { await writeRow(table, id, value); } catch (e) { console.error(`sync-invoices: post-publish clear of ${id} failed:`, String(e)); }
+    }
+    await setStatus({
+      ok: true, phase: "published", ...stats, publishAttempts,
+      publishedPlan: cursor.plan, publishedBasePlan: cursor.basePlan ?? cursor.plan,
+      publishedAt: new Date().toISOString(),
+    });
+
+    console.log(`sync-invoices: PUBLISHED ${cursor.done.join(", ")} to ${TARGET_ROW} — ${merged.length} rows, ${coverage.unknownPct}% unknown, verified after ${pub.attempts} attempt(s), ${stats.elapsedSec}s`);
+    return json({ ok: true, done: true, published: true, target: TARGET_ROW, publishAttempts, ...stats });
   };
 
   try {
@@ -150,7 +262,28 @@ Deno.serve(async (req) => {
       done: raw?.done ?? [],
       plan: raw?.plan ?? [],
       degradedDates: raw?.degradedDates ?? [],
+      publishPending: !!raw?.publishPending,
+      pendingSince: raw?.pendingSince ?? null,
+      publishAttempts: raw?.publishAttempts ?? 0,
+      gapDates: raw?.gapDates ?? [],
+      basePlan: raw?.basePlan ?? raw?.plan ?? [],
     };
+
+    // ── A finished pull whose publish failed: retry ONLY the write (no Zoho, no
+    //    cooldown). Too old → discard; the self-healing plan refetches its dates.
+    const pa = pendingAction(cursor, Date.now(), PENDING_MAX_AGE_MS);
+    if (pa === "publish") {
+      const buf = (await readRow("team_data", BUFFER_ROW)) ?? { chunks: {}, statusSeen: {} };
+      console.log(`sync-invoices: retrying pending publish of ${cursor.done.join(", ")} (${cursor.publishAttempts} attempt(s) so far)`);
+      return await publishPull(cursor, buf);
+    }
+    if (pa === "discard") {
+      console.error(`sync-invoices: discarding unpublished pull of ${cursor.done.join(", ")} (pending since ${cursor.pendingSince}) — the self-healing plan refetches it`);
+      await writeRow("team_data", BUFFER_ROW, { chunks: {}, statusSeen: {} });
+      cursor = { pending: [], current: null, done: [], plan: [], degradedDates: [] };
+      await writeRow("params", "invoiceSyncCursor", cursor);
+    }
+
     const draining = !!cursor.current || cursor.pending.length > 0;
 
     // ── Fresh night: decide the plan.
@@ -170,8 +303,11 @@ Deno.serve(async (req) => {
 
       // Eight slots fire per night; without this the ones after a successful publish
       // would re-pull the same dates from scratch.
-      const sameAsPublished = status?.publishedPlan?.length === plan.length &&
-        status.publishedPlan.every((d: string, i: number) => d === plan[i]);
+      // Compared on the BASE plan: gap dates are added after this check, so a night that
+      // published [yesterday, D-3, gap] must still read as done to the later slots.
+      const publishedBase: string[] | undefined = status?.publishedBasePlan ?? status?.publishedPlan;
+      const sameAsPublished = publishedBase?.length === plan.length &&
+        publishedBase.every((d: string, i: number) => d === plan[i]);
       const publishedRecently = status?.publishedAt &&
         Date.now() - Date.parse(status.publishedAt) < REPUBLISH_GUARD_MS;
       if (sameAsPublished && publishedRecently && !body.force && !body.from) {
@@ -193,9 +329,27 @@ Deno.serve(async (req) => {
         return json({ ok: true, skipped: true, reason: gate.reason, waitSec: gate.waitSec });
       }
 
-      cursor = { pending: plan, current: null, done: [], plan, degradedDates: [] };
+      // Self-healing: also re-pull recent days the STORED row lacks (never the status
+      // row — it claimed "published" over both lost nights). Skipped for a manual
+      // from/to run, and skipped if the row could not be read (an unread row would
+      // look like every day is missing).
+      let gapDates: string[] = [];
+      if (!body.from) {
+        const target = await readRow("team_data", TARGET_ROW);
+        const storedRows: InvoiceRow[] | undefined = target?.invoiceData;
+        if (storedRows?.length) {
+          gapDates = missingRecentDates(new Set(storedRows.map((r) => r.date)), plan[0], {
+            lookbackDays: GAP_LOOKBACK_DAYS, max: GAP_MAX_PER_NIGHT, notBefore: ORG_FIRST_DATE, exclude: plan,
+          });
+        } else {
+          console.error("sync-invoices: target row unreadable or empty — gap check skipped, plan unchanged");
+        }
+      }
+      const fullPlan = [...plan, ...gapDates];
+
+      cursor = { pending: fullPlan, current: null, done: [], plan: fullPlan, basePlan: plan, gapDates, degradedDates: [] };
       await writeRow("team_data", BUFFER_ROW, { chunks: {}, statusSeen: {}, startedAt: new Date().toISOString() });
-      console.log(`sync-invoices: starting night, plan ${plan.join(", ")}`);
+      console.log(`sync-invoices: starting night, plan ${fullPlan.join(", ")}${gapDates.length ? ` (refilling missing ${gapDates.join(", ")})` : ""}`);
     }
 
     // ── Pick up (or begin) a date.
@@ -299,48 +453,8 @@ Deno.serve(async (req) => {
       return json({ ok: true, done: false, dateComplete: cur.date, degraded, ...chunkStats });
     }
 
-    // ── Every planned date is pulled: guard, then publish in ONE write.
-    const allRows: InvoiceRow[] = cursor.done.flatMap((d) => rowsForDate(d));
-
-    const global = await readRow("team_data", "global");
-    const known = new Set(Object.keys(global?.skuMaster || {}));
-    const coverage = assessCoverage(allRows, known, UNKNOWN_SKU_LIMIT);
-
-    const target = await readRow("team_data", TARGET_ROW);
-    const existing: InvoiceRow[] = target?.invoiceData || [];
-    const { rows: merged, report } = mergeInvoiceRows(existing, allRows, cursor.done, retention);
-
-    const pinPct = allRows.length ? Math.round(allRows.filter((r) => r.pin).length / allRows.length * 100) : 0;
-    const stats = {
-      plan: cursor.plan, dates: cursor.done, degradedDates: cursor.degradedDates,
-      rowsFetched: allRows.length,
-      pinPct, coverage, merge: report, statusSeen: buf.statusSeen,
-      elapsedSec: Math.round((Date.now() - started) / 1000),
-    };
-
-    if (!coverage.ok || !report.safe) {
-      const reason = !coverage.ok ? "coverage_check_failed" : "merge_unsafe";
-      await writeRow("params", "invoiceSyncCursor", { pending: [], current: null, done: [], plan: [], degradedDates: [] });
-      await setStatus({ ok: false, reason, ...stats });
-      console.error(`sync-invoices: ${reason} — target untouched`, JSON.stringify({ coverage, report }));
-      return json({ ok: false, reason, ...stats }, 500);
-    }
-
-    // The single, atomic publish. Before this line the target holds the previous
-    // complete pull; after it, the new one. There is no in-between state for a
-    // reader — which is what lets a 02:00 IST TO run be safe.
-    await writeRow("team_data", TARGET_ROW, {
-      invoiceData: merged, syncedAt: new Date().toISOString(), dates: cursor.done,
-    });
-    await writeRow("team_data", BUFFER_ROW, { chunks: {}, statusSeen: {} });
-    await writeRow("params", "invoiceSyncCursor", { pending: [], current: null, done: [], plan: [], degradedDates: [] });
-    await setStatus({
-      ok: true, phase: "published", ...stats,
-      publishedPlan: cursor.plan, publishedAt: new Date().toISOString(),
-    });
-
-    console.log(`sync-invoices: PUBLISHED ${cursor.done.join(", ")} to ${TARGET_ROW} — ${merged.length} rows, ${coverage.unknownPct}% unknown, ${stats.elapsedSec}s`);
-    return json({ ok: true, done: true, published: true, target: TARGET_ROW, ...stats });
+    // ── Every planned date is pulled: guard, then publish in ONE verified write.
+    return await publishPull(cursor, buf);
   } catch (e) {
     console.error("sync-invoices failed:", e);
     // Best-effort: if Supabase itself is the thing that broke, this write fails too,

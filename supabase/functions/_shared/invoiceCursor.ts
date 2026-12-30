@@ -82,3 +82,67 @@ export function advance(
     status: "more",
   };
 }
+
+// ── Self-healing plan (2026-12-30) ──────────────────────────────────────────────
+//
+// WHY. The plan is fixed — yesterday plus D-3 — so a night whose publish failed
+// left its day missing until that day happened to come round as someone's D-3,
+// two or three nights later. On 2026-12-27 (Postgres restart mid-publish) and
+// 2026-12-29 (publish cancelled by the 8s statement timeout) the morning's
+// Min/Max ran one day short for days. Every night now also re-pulls any recent
+// day the STORED ROW lacks, so a lost night is repaired by the very next one.
+//
+// Measured against the stored row, never the status row: both failures above
+// left a status claiming "published" over data that never landed.
+
+const shiftDate = (ymd: string, days: number) =>
+  new Date(Date.parse(ymd + "T00:00:00Z") + days * 86_400_000).toISOString().slice(0, 10);
+
+// Recent days (newest first) that the stored row has no rows for, excluding
+// `yesterday` itself (not pulled yet, by definition) and anything already planned.
+// Capped, so a long outage refills over a few nights instead of one enormous one.
+export function missingRecentDates(
+  storedDates: Iterable<string>,
+  yesterday: string,
+  opts: { lookbackDays: number; max: number; notBefore: string; exclude?: string[] },
+): string[] {
+  const have = new Set(storedDates);
+  const skip = new Set(opts.exclude ?? []);
+  const out: string[] = [];
+  for (let k = 1; k <= opts.lookbackDays && out.length < opts.max; k++) {
+    const d = shiftDate(yesterday, -k);
+    if (d < opts.notBefore) break;
+    if (!have.has(d) && !skip.has(d)) out.push(d);
+  }
+  return out;
+}
+
+// ── A publish that failed is retried by the next slot (2026-12-30) ─────────────
+//
+// The cursor keeps the finished pull (`done` dates; rows stay in the buffer) and is
+// marked publishPending. The next slot then ONLY re-attempts the write — no Zoho
+// calls, no cooldown. A pending pull older than `maxAgeMs` is discarded rather than
+// published over a newer night; the self-healing plan above refetches its dates.
+export type PendingState = { publishPending?: boolean; pendingSince?: string | null };
+
+export function pendingAction(
+  c: PendingState,
+  nowMs: number,
+  maxAgeMs: number,
+): "none" | "publish" | "discard" {
+  if (!c.publishPending) return "none";
+  const since = c.pendingSince ? Date.parse(c.pendingSince) : NaN;
+  if (!Number.isFinite(since) || nowMs - since > maxAgeMs) return "discard";
+  return "publish";
+}
+
+// Whether to try the target write again inside the same invocation. Bounded by
+// attempts AND by elapsed time: one write may take up to the statement timeout, and
+// the invocation has a 150s wall clock. If neither allows it, the next slot retries.
+export function shouldRetryPublish(
+  attemptsMade: number,
+  elapsedMs: number,
+  policy: { maxAttempts: number; startBudgetMs: number },
+): boolean {
+  return attemptsMade < policy.maxAttempts && elapsedMs < policy.startBudgetMs;
+}
