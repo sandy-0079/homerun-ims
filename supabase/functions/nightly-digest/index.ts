@@ -38,6 +38,23 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { assessNight, renderDigest, appendHistory, istDateOf, parseNodeMemory, type MemoryReading } from "../_shared/nightlyDigest.ts";
+import { renderDigestHtml } from "../_shared/digestHtml.ts";
+
+// ⚠ FORMAT SWITCH (2027-01-02). "text" = the email exactly as before; "html" = the
+// one-glance layout + CSV attachments. Chosen by the DIGEST_FORMAT secret, so going
+// live — and rolling back — is one `supabase secrets set`, no deploy.
+// Body { format } overrides it for a single hand run.
+//
+// ⚠ PREVIEW: body { previewTo: "<address>" } sends ONLY to that address, which must
+// already be in DIGEST_RECIPIENTS (the endpoint is reachable with the anon key; it
+// must not become a way to mail anyone), and WRITES NOTHING — no digestHistory, no
+// digestStatus — so a preview can never disturb the real morning run's record.
+const toBase64 = (s: string) => {
+  const bytes = new TextEncoder().encode(s);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+};
 
 const HISTORY_ROW = "digestHistory";
 const STATUS_ROW = "digestStatus";
@@ -76,7 +93,9 @@ Deno.serve(async (req) => {
     // this function does not own OR gate on: create-to writes it, and a read failure
     // must never affect the four stage verdicts. It stays a small params row (200
     // entries), so it does not break the "small rows only" property in the header.
-    const [invoices, catalogue, floors, engine, targets, historyRow, toAudit] = await Promise.all([
+    // ⚠ nightlyFacts + poTargetsPushStatus (2027-01-02) feed only the HTML layout;
+    // like toAudit they never touch the four stage verdicts. Both are small params rows.
+    const [invoices, catalogue, floors, engine, targets, historyRow, toAudit, factsRow, push] = await Promise.all([
       readRow("invoiceSyncStatus"),
       readRow("catalogueSyncStatus"),
       readRow("skuFloorSyncStatus"),
@@ -84,7 +103,13 @@ Deno.serve(async (req) => {
       readRow("toTargets"),
       readRow(HISTORY_ROW),
       readRow("toAudit"),
+      readRow("nightlyFacts").catch(() => null),
+      readRow("poTargetsPushStatus").catch(() => null),
     ]);
+    const format = (body.format ?? Deno.env.get("DIGEST_FORMAT") ?? "text") === "html" ? "html" : "text";
+    const previewTo = typeof body.previewTo === "string" ? body.previewTo.trim().toLowerCase() : null;
+    // Facts count only if they are from THIS morning's engine run.
+    const facts = factsRow?.day === istDateOf(now) ? factsRow : null;
 
     // Database memory. Basic auth service_role:<service key> is Supabase's documented
     // access to this endpoint. Never throws: a failed probe is reported as unreadable.
@@ -102,18 +127,26 @@ Deno.serve(async (req) => {
 
     const history = Array.isArray(historyRow?.days) ? historyRow.days : [];
     const verdict = assessNight({ now, invoices, catalogue, floors, engine, targets, history, toAudit, memory });
-    const { subject, text } = renderDigest(verdict);
+    const rendered = renderDigest(verdict);
+    const subject = previewTo ? rendered.subject.replace(/^\[IMS\]/, "[IMS] [preview]") : rendered.subject;
+    const text = rendered.text;
+    const hydPrev = history.filter((e: any) => e?.date < verdict.today && typeof e?.hydMax === "number").at(-1) ?? null;
+    const html = format === "html"
+      ? renderDigestHtml(verdict, { now, facts, invoices, catalogue, floors, targets, engine, push, hydPrev }, subject)
+      : null;
 
     // ── Record today's inventory value, for tomorrow's delta ──────────────────
     // ⚠ Written AFTER the verdict is computed, so today's own entry can never become
     // the baseline it is compared against. Idempotent by date, so a hand re-run on the
     // same day replaces rather than duplicates.
     let recorded = false;
-    if (verdict.facts.invValue) {
+    if (verdict.facts.invValue && !previewTo) {
+      const hv = facts?.hyd?.ok ? facts.hyd.invValue : null;
       const days = appendHistory(history, {
         date: verdict.today,
         min: verdict.facts.invValue.min,
         max: verdict.facts.invValue.max,
+        ...(hv ? { hydMin: hv.min, hydMax: hv.max } : {}),
       }, KEEP_DAYS);
       const { error } = await supabase.from("params").upsert({ id: HISTORY_ROW, payload: { days } });
       if (error) console.error("digestHistory write failed (non-fatal):", error.message);
@@ -126,7 +159,11 @@ Deno.serve(async (req) => {
     // SMTP is not a preference — Supabase's own guide only ever demonstrates `fetch`,
     // and raw outbound TCP is unconfirmed on this runtime. Swapping providers is this
     // block and nothing else.
-    const to = (Deno.env.get("DIGEST_RECIPIENTS") || "").split(",").map((s) => s.trim()).filter(Boolean);
+    const all = (Deno.env.get("DIGEST_RECIPIENTS") || "").split(",").map((s) => s.trim()).filter(Boolean);
+    if (previewTo && !all.map((a) => a.toLowerCase()).includes(previewTo)) {
+      return json({ ok: false, error: "previewTo must be one of the configured recipients" }, 400);
+    }
+    const to = previewTo ? [previewTo] : all;
     let sent: unknown = null;
     if (send) {
       // Fail loudly rather than report a successful run that mailed nobody.
@@ -143,6 +180,10 @@ Deno.serve(async (req) => {
           to: to.map((email) => ({ email })),
           subject,
           textContent: text,
+          ...(html ? { htmlContent: html.html } : {}),
+          ...(html && html.attachments.length
+            ? { attachment: html.attachments.map((a) => ({ name: a.name, content: toBase64(a.csv) })) }
+            : {}),
         }),
       });
       // Brevo answers 201 Created on success, so test `r.ok`, never `status === 200`.
@@ -151,8 +192,13 @@ Deno.serve(async (req) => {
       sent = payload?.messageId ?? true;
     }
 
+    if (previewTo) {
+      // A preview records nothing (see the header).
+      return json({ ok: true, preview: true, format, sent, to: to.length, attachments: html?.attachments.map((a) => a.name) ?? [], subject, text, html: html?.html ?? null });
+    }
+
     status = {
-      ok: true, at: new Date().toISOString(), night: istDateOf(now),
+      ok: true, at: new Date().toISOString(), night: istDateOf(now), format,
       level: verdict.level, sent, send, recipients: to.length, recorded,
       checks: verdict.checks.map((c) => ({ key: c.key, level: c.level, lag: c.lag, mode: c.mode })),
       flags: verdict.flags.map((f) => f.key),
@@ -162,7 +208,7 @@ Deno.serve(async (req) => {
     // Every exit path records itself — a total failure that writes nothing is
     // indistinguishable from a cron that never fired (sync-catalogue, 2026-07-29).
     await supabase.from("params").upsert({ id: STATUS_ROW, payload: status });
-    return json({ ...status, text });
+    return json({ ...status, text, html: html?.html ?? null, attachments: html?.attachments.map((a) => a.name) ?? [] });
   } catch (e) {
     status = { ok: false, at: new Date().toISOString(), reason: "exception", error: String(e) };
     await supabase.from("params").upsert({ id: STATUS_ROW, payload: status }).then(() => {}, () => {});

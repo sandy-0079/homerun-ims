@@ -382,7 +382,12 @@ still gated and empty would have been wasted requests; DS08 got one the day it w
     ⚠ **BOTH slots run — there is no once-per-night gate — so the SECOND one's stamp is what you see.**
     A chip or footer reading `05:45` means the 06:15 run failed. Steady state is **06:15**.
   - **`nightly-digest` at `0 1 * * *` UTC → 06:30 IST** (migration `20260804000001`) → one email
-    reporting whether the chain worked. **After** the engine's second slot, an hour before ops POs at
+    reporting whether the chain worked. **Since 2027-01-02 (v12): HTML layout + CSV attachments** behind the
+    `DIGEST_FORMAT` secret (`text` default = the old email; `html` = new; rollback = set it back, no deploy).
+    Body `{previewTo}` mails one configured recipient and writes nothing. Hyderabad, Purchase/Move and the
+    settings/input diffs come from `params/nightlyFacts`, written by `api/run-engine.js` AFTER its other
+    writes (non-fatal; baseline `team_data/nightly_snapshot`, moves once per IST day). Pure code:
+    `src/nightlyFacts.js`, `_shared/digestHtml.ts`. **After** the engine's second slot, an hour before ops POs at
     ~07:30 IST. `:00` is free and hour 01 UTC carries nothing else. See item 17 in the changelog.
   - **⚠ THE TWO NIGHTLY ADDITIONS ARE 50 MINUTES APART FOR A REASON, and it is not the Zoho limit.**
     `COOLDOWN_MS` (15 min) is stamped on FAILURE too, so a retry slot closer than that is silently

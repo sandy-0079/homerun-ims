@@ -111,7 +111,7 @@ const move = (n: number): string => {
   return `${n < 0 ? "-" : "+"}${a >= CRORE ? `₹${(a / CRORE).toFixed(2)}Cr` : `₹${(a / LAKH).toFixed(1)}L`}`;
 };
 
-export type ValuePoint = { date: string; min: number; max: number };
+export type ValuePoint = { date: string; min: number; max: number; hydMin?: number; hydMax?: number };
 
 const validPoint = (e: any): e is ValuePoint =>
   !!e && typeof e === "object" && parseIsoDate(e.date) !== null &&
@@ -130,12 +130,19 @@ const byDate = (a: ValuePoint, b: ValuePoint) => (a.date < b.date ? -1 : a.date 
  * `engine-run-nightly` fires TWICE (05:45 and 06:15 IST). An engine-side append would
  * record the same day twice every night and break every delta.
  */
+// Hyderabad's value (2027-01-02) rides along only when both numbers are real, so an
+// entry written before Hyderabad was computed nightly stays exactly as it was.
+const pick = (e: ValuePoint): ValuePoint => ({
+  date: e.date, min: e.min, max: e.max,
+  ...(num(e.hydMin) !== null && num(e.hydMax) !== null ? { hydMin: e.hydMin, hydMax: e.hydMax } : {}),
+});
+
 export function appendHistory(history: unknown, entry: ValuePoint, keepDays = 60): ValuePoint[] {
   const kept = (Array.isArray(history) ? history : [])
     .filter(validPoint)
     .filter((e) => e.date !== entry.date)
-    .map((e) => ({ date: e.date, min: e.min, max: e.max }));
-  kept.push({ date: entry.date, min: entry.min, max: entry.max });
+    .map(pick);
+  kept.push(pick(entry));
   kept.sort(byDate);
   return kept.slice(-keepDays);
 }

@@ -45,6 +45,10 @@ import { loadParamConfigRows } from "../src/paramConfigRows.js";
 import { mergeCoreOverrides, buildToTargets, assessTargetsChange, buildInputsStamp } from "../src/toTargets.js";
 import { pushPoTargets } from "../src/poTargetsPush.js";
 import { computeInvValue } from "../src/invValue.js";
+import { runHydEngine } from "../src/hyd/hydEngine.js";
+import { buildHydParamsFromBangalore, mergeHydParams, buildHydPlywoodFromBangalore, isFloorsOnly } from "../src/hyd/hydParams.js";
+import { HYD_DS_LIST, hydRowsOnly } from "../src/city.js";
+import { buildNightlyFacts } from "../src/nightlyFacts.js";
 
 const LIVE_ROW = "toTargets";
 const SHADOW_ROW = "toTargets_shadow";
@@ -52,6 +56,11 @@ const STATUS_ROW = "engineRunStatus";
 // Single-writer: only the push below writes it. Kept OUT of engineRunStatus so the
 // push can never make a healthy engine run look failed, nor the reverse.
 const PUSH_STATUS_ROW = "poTargetsPushStatus";
+// Digest facts (2027-01-02, src/nightlyFacts.js). Single-writer: the live run, AFTER
+// every write above. Nothing but nightly-digest reads FACTS_ROW; nothing reads
+// SNAPSHOT_ROW but this file (it is tomorrow's baseline).
+const FACTS_ROW = "nightlyFacts";
+const SNAPSHOT_ROW = "nightly_snapshot";
 
 const env = (k) => process.env[k] || process.env[`VITE_${k}`] || "";
 
@@ -237,6 +246,79 @@ export default async function handler(req, res) {
           status.poTargetsPush = { ok: false, error: String(e) };
         }
       }
+    }
+
+    // ── Facts for the morning digest: Hyderabad's numbers, Purchase/Move shares,
+    //    categories, settings and input changes (src/nightlyFacts.js) ──────────────
+    // ⚠ LAST, AND NON-FATAL BY CONSTRUCTION. Everything above — toTargets,
+    // engineRunStatus, the checkout push — has already been written when this starts,
+    // so nothing here can delay, alter or undo them, and engineRunStatus is not
+    // rewritten. Its own loads are inside this try: an unreadable Hyderabad row costs
+    // the digest its Hyderabad cards, never the Bangalore run. Bangalore's `raw` and
+    // `built` are only read, never modified.
+    // Hyderabad runs the SAME pure runHydEngine the browser runs (App.jsx), on the
+    // same stored inputs, so the email and the Hyderabad tabs agree.
+    try {
+      const tFacts = Date.now();
+      const [hydInputs, hydGlobal, hydPly, hydNc, prevSnapshot, provenance, backup] = await Promise.all([
+        load("team_data", "hyd_inputs").catch((e) => ({ __error: String(e) })),
+        load("params", "hydGlobal").catch((e) => ({ __error: String(e) })),
+        load("params", "hydPlywoodNetworkConfig").catch((e) => ({ __error: String(e) })),
+        load("params", "hydNetworkConfigs").catch((e) => ({ __error: String(e) })),
+        load("team_data", SNAPSHOT_ROW).catch(() => null),
+        load("params", "uploadProvenance").catch(() => ({})),
+        load("params", "paramsBackup").catch(() => null),
+      ]);
+      let hyd = null, hydError = null;
+      const hydReadErr = [hydInputs, hydGlobal, hydPly, hydNc].find((x) => x?.__error)?.__error;
+      if (hydReadErr) {
+        hydError = hydReadErr;
+      } else {
+        try {
+          const hydParams = mergeHydParams(buildHydParamsFromBangalore(params, new Date().toISOString()), hydGlobal);
+          const hydPlywood = hydPly && hydNc
+            ? { plywoodNetworkConfig: hydPly, networkConfigs: hydNc }
+            : buildHydPlywoodFromBangalore(params.plywoodNetworkConfig, cfg.networkConfigs);
+          const priceData = team?.priceData ?? {};
+          const floors = hydInputs?.floors ?? {};
+          const { results } = runHydEngine({
+            invoiceData, skuMaster, priceData,
+            deadStock: new Set(team?.deadStock ?? []),
+            floors, hydParams, hydPlywood,
+          });
+          const hydRows = hydRowsOnly(invoiceData);
+          hyd = {
+            settings: hydGlobal, floors, floorsUploadedAt: hydInputs?.uploadedAt ?? null, results,
+            invValue: computeInvValue(results, priceData, HYD_DS_LIST, { includeDC: false }),
+            invoiceRows: hydRows.length,
+            demandThrough: hydRows.reduce((m, r) => (r.date > m ? r.date : m), "") || null,
+            floorsOnly: isFloorsOnly(hydParams, "HYDS01"),
+          };
+        } catch (e) {
+          hydError = `hyderabad engine: ${String(e)}`;
+        }
+      }
+      const { facts, snapshot } = buildNightlyFacts({
+        now: Date.now(), skuMaster, blrSettings: sbParams,
+        skuCeiling: team?.skuCeiling ?? {}, newSKUQty: team?.newSKUQty ?? {},
+        hyd, hydError, provenance, appliedAt: backup?._backedUpAt ?? null, prevSnapshot,
+      });
+      // Stock freshness per city; Bangalore shows its OLDEST trading store + DC.
+      const per = team?.stockUploadedAtPerDS ?? {};
+      const blrTimes = [...liveDsList(params), "DC"].map((ds) => per[ds]).filter(Boolean).sort();
+      facts.stock = { blr: blrTimes[0] ?? null, hyd: per.HYDS01 ?? null };
+      facts.engineCommit = engineCommit;
+      facts.ms = Date.now() - tFacts;
+      if (mode === "live") {
+        // Snapshot first: if the facts write then fails, tomorrow still diffs correctly.
+        await save("team_data", SNAPSHOT_ROW, snapshot);
+        await save("params", FACTS_ROW, facts);
+      }
+      status.facts = { written: mode === "live", ms: facts.ms, hyd: facts.hyd.ok ? { withTargets: facts.hyd.withTargets, invValue: facts.hyd.invValue } : facts.hyd };
+      if (req.body?.returnFacts === true) { status.factsFull = facts; status.snapshotFull = snapshot; }
+    } catch (e) {
+      console.error("run-engine: nightly facts failed (non-fatal):", e);
+      status.facts = { written: false, error: String(e) };
     }
 
     return res.status(200).json(status);
