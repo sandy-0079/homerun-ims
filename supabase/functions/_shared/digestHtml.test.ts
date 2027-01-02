@@ -139,9 +139,9 @@ describe("renderDigestHtml — days of holding + memory chip", () => {
     const i: any = input();
     i.memory = { totalMb: 1835, availableMb: 400, swapTotalMb: 1024, swapUsedPct: 65 };
     const { html } = render(i, facts());
-    expect(html).toContain("DB memory 65% · rising");
+    expect(html).toContain("DB memory 65%");
     const { html: h2 } = render(input(), facts());
-    expect(h2).toContain("DB memory unreadable");
+    expect(h2).toContain("DB memory —");
   });
   it("calls the pills Nightly crons", () => {
     expect(render(input(), facts()).html).toContain("Nightly crons");

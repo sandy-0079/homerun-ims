@@ -174,11 +174,17 @@ export function renderDigestHtml(v: Verdict, ctx: Ctx, subject: string): { html:
   const m = v.facts.dbMemory;
   const mp = m ? Math.round(m.swapUsedPct) : null;
   const mDot = mp === null ? C.grey : mp >= 90 ? C.red : mp >= 60 ? C.amber : C.green;
-  const mText = mp === null ? "DB memory unreadable" : `DB memory ${mp}%${mp >= 90 ? " · upgrade now" : mp >= 60 ? " · rising" : ""}`;
-  const chip = `<span style="display:inline-block;background:#ffffff;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600;color:${mp !== null && mp >= 60 ? (mp >= 90 ? C.redDark : C.amber) : C.ink};white-space:nowrap" title="${m ? `${fmt(Math.round(m.availableMb))} MB free of ${fmt(Math.round(m.totalMb))} MB · overflow (swap) used; amber at 60%, red at 90%` : ""}"><span style="display:inline-block;width:8px;height:8px;border-radius:4px;background:${mDot};margin-right:6px;vertical-align:1px"></span>${esc(mText)}</span>`;
-  const banner = `<tr><td style="background:${BANNER[v.level]};padding:18px 24px;font-size:0">`
-    + `<div style="display:inline-block;vertical-align:middle;width:100%;max-width:640px;font-size:14px"><div style="font-size:22px;font-weight:700;color:#ffffff">${esc(title)}</div><div style="font-size:14px;color:#ffffff;opacity:0.92;margin-top:2px">${sub}</div></div>`
-    + `<div style="display:inline-block;vertical-align:middle;width:100%;max-width:264px;font-size:14px;padding-top:8px;text-align:right">${chip}</div></td></tr>`;
+  // Short on purpose, so it stays on the title's line on a phone; the colour carries
+  // the level (green < 60%, amber, red ≥ 90%) and the tooltip carries the detail.
+  const mText = mp === null ? "DB memory —" : `DB memory ${mp}%`;
+  const chip = `<span style="display:inline-block;background:#ffffff;border-radius:999px;padding:5px 10px;font-size:12px;font-weight:600;color:${mp !== null && mp >= 60 ? (mp >= 90 ? C.redDark : C.amber) : C.ink};white-space:nowrap" title="${m ? `${fmt(Math.round(m.availableMb))} MB free of ${fmt(Math.round(m.totalMb))} MB · overflow (swap) used; amber at 60%, red at 90%` : ""}"><span style="display:inline-block;width:8px;height:8px;border-radius:4px;background:${mDot};margin-right:6px;vertical-align:1px"></span>${esc(mText)}</span>`;
+  // Title and chip share ONE row (a 2-cell table, chip cell nowrap) so the chip never
+  // drops to its own line on a phone; the date line sits underneath at full width.
+  const banner = `<tr><td style="background:${BANNER[v.level]};padding:18px 20px 16px 24px">`
+    + `<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr>`
+    + `<td valign="middle" style="font-size:22px;font-weight:700;color:#ffffff;padding-right:10px">${esc(title)}</td>`
+    + `<td valign="middle" align="right" style="white-space:nowrap;width:1%">${chip}</td></tr></table>`
+    + `<div style="font-size:14px;color:#ffffff;opacity:0.92;margin-top:4px">${sub}</div></td></tr>`;
 
   // Nightly crons, as wrapping pills
   const inv = st("invoices");
