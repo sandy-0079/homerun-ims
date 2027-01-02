@@ -128,21 +128,19 @@ export function worthALook(v: Verdict, ctx: Ctx): Item[] {
   return items;
 }
 
-// ── building blocks (table-based) ────────────────────────────────────────────
+// ── Layout C (owner's pick, 2027-01-02): one city COMPARISON TABLE ────────────
+// Why a table: the first layout (2×2 cards in a fixed 600px card) was squeezed by
+// the Gmail iPhone app (wrapped values, overlapping bars, a crushed memory card)
+// and left wide empty margins on a Mac. A plain table renders the same everywhere.
+// ⚠ No `width="…"` attribute on the container: Gmail's app shrinks a fixed-width
+// table to fit, which is exactly what broke. `width:100%; max-width:760px` instead.
 const label = (t: string) => `<div style="font-size:11px;font-weight:600;letter-spacing:0.08em;color:${C.mute};text-transform:uppercase;margin:0 0 10px">${esc(t)}</div>`;
-const tile = (lbl: string, big: string, sub: string, bg: string, bigColor = C.ink, subColor = C.mute) =>
-  `<td valign="top" style="background:${bg};border-radius:10px;padding:14px 16px;width:50%"><div style="font-size:12px;color:${C.mute}">${esc(lbl)}</div><div style="font-size:24px;font-weight:700;color:${bigColor};margin:2px 0">${big}</div><div style="font-size:13px;color:${subColor}">${sub}</div></td>`;
-const barRow = (name: string, p: number, count: string, color: string) =>
-  `<div style="font-size:13px;margin-top:8px"><span style="font-weight:600">${esc(name)}</span> <b style="float:right">${p}% <span style="font-weight:400;color:${C.mute}">· ${esc(count)}</span></b></div><div style="height:6px;border-radius:3px;background:${C.line};margin-top:4px"><div style="height:6px;border-radius:3px;background:${color};width:${p}%"></div></div>`;
-const grid = (cells: string[]) =>
-  `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:separate;border-spacing:12px 12px;margin:-12px"><tr>${cells[0]}${cells[1]}</tr><tr>${cells[2]}${cells[3]}</tr></table>`;
-const section = (inner: string) => `<tr><td style="padding:18px 28px 6px">${inner}</td></tr>`;
 
-function step(state: "ok" | "bad" | "warn" | "idle", name: string, sub: string) {
-  const bg = { ok: C.green, bad: C.red, warn: C.amber, idle: C.line }[state];
+function pill(state: "ok" | "bad" | "warn" | "idle", name: string, sub: string) {
+  const bg = { ok: "#dcfce7", bad: "#fee2e2", warn: "#fef3c7", idle: "#f3f4f6" }[state];
+  const fg = { ok: C.greenDark, bad: C.redDark, warn: C.amber, idle: "#4b5563" }[state];
   const mark = { ok: "✓", bad: "✕", warn: "!", idle: "→" }[state];
-  const subColor = state === "bad" ? C.red : state === "warn" ? C.amber : C.mute;
-  return `<td align="center" valign="top" style="width:20%;padding:0 2px"><div style="width:28px;height:28px;line-height:28px;border-radius:14px;background:${bg};color:${state === "idle" ? "#4b5563" : "#fff"};font-weight:700;font-size:14px;margin:0 auto">${mark}</div><div style="font-size:13px;font-weight:600;margin-top:6px">${esc(name)}</div><div style="font-size:12px;color:${subColor}">${esc(sub)}</div></td>`;
+  return `<span style="display:inline-block;background:${bg};color:${fg};border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600;margin:0 6px 8px 0;white-space:nowrap">${mark} ${esc(name)} <span style="font-weight:400;color:${state === "ok" || state === "idle" ? C.mute : fg}">${esc(sub)}</span></span>`;
 }
 
 const IMPACT: Record<string, string> = {
@@ -154,93 +152,95 @@ const IMPACT: Record<string, string> = {
 const TITLE: Record<string, string> = {
   invoices: "Invoices didn't land", catalogue: "Catalogue didn't sync", floors: "Floors didn't sync", engine: "Min/Max run didn't land",
 };
+const small = (t: string, color: string = C.mute, bold = false) => `<br><span style="font-size:12px;color:${color};font-weight:${bold ? 600 : 400}">${t}</span>`;
+const delta = (d: number | null) => d === null ? "" : small(lakhMove(d), d >= 0 ? C.greenDark : C.redDark, true);
+const signed = (a: number, r: number) => (a || r ? `+${a} / −${r}` : "±0");
 
 export function renderDigestHtml(v: Verdict, ctx: Ctx, subject: string): { html: string; attachments: Attachment[] } {
   const f = ctx.facts;
   const bad = v.checks.filter((c) => c.level !== "green");
   const chk = (k: string) => v.checks.find((c) => c.key === k)!;
   const st = (k: string): "ok" | "bad" | "warn" => (chk(k).level === "green" ? "ok" : chk(k).level === "red" ? "bad" : "warn");
-  const dateOf = istDate(ctx.now);
 
   // Banner
   const title = v.level === "green" ? "All good last night"
     : bad.length === 1 ? TITLE[bad[0].key] ?? `${bad[0].label} needs attention`
     : bad.length > 1 ? `${bad.length} steps need attention` : "Ran fine, but worth a look";
   const lagDays = v.facts.demandThrough ? Math.round((Date.parse(v.today) - Date.parse(v.facts.demandThrough)) / 86_400_000) : null;
-  const sub = `Min/Max built on demand through ${esc(dayLabel(v.facts.demandThrough))}${lagDays && lagDays > 1 ? `: ${lagDays} days old` : ""}`;
-  const banner = `<tr><td style="background:${BANNER[v.level]};color:#fff;padding:22px 28px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td><div style="font-size:22px;font-weight:700">${esc(title)}</div><div style="font-size:14px;opacity:0.92;margin-top:2px">${sub}</div></td><td align="right" style="font-size:13px;opacity:0.85;white-space:nowrap">${esc(dayLabel(dateOf))}<br>06:30 IST</td></tr></table></td></tr>`;
+  const sub = `Min/Max on demand through ${esc(dayLabel(v.facts.demandThrough))}${lagDays && lagDays > 1 ? ` (${lagDays} days old)` : ""} · ${esc(dayLabel(istDate(ctx.now)))}, 06:30`;
+  const banner = `<tr><td style="background:${BANNER[v.level]};color:#ffffff;padding:20px 24px"><div style="font-size:22px;font-weight:700;color:#ffffff">${esc(title)}</div><div style="font-size:14px;color:#ffffff;opacity:0.92;margin-top:2px">${sub}</div></td></tr>`;
 
-  // The night, in order
+  // The night, as wrapping pills
   const inv = st("invoices");
-  const steps = `<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr>${
-    step(st("catalogue"), "Catalogue", st("catalogue") === "ok" ? hm(ctx.catalogue?.at) ?? "ok" : "missed")}${
-    step(inv, "Invoices", inv === "ok" ? hm(ctx.invoices?.publishedAt) ?? "ok" : ctx.invoices?.reason ? String(ctx.invoices.reason).replace(/_/g, " ") : "not published")}${
-    step(st("floors"), "Floors", st("floors") === "ok" ? hm(ctx.floors?.at) ?? "ok" : "missed")}${
-    step(st("engine") === "ok" && inv !== "ok" ? "warn" : st("engine"), "Min/Max", st("engine") !== "ok" ? "missed" : inv !== "ok" ? "on old data" : hm(ctx.targets?.refreshedAt) ?? "ok")}${
-    step(ctx.push?.ok ? "ok" : "idle", "Checkout", ctx.push?.ok ? hm(ctx.push?.at) ?? "ok" : "not live yet")}</tr></table>`;
+  const eng = st("engine");
+  const night = [
+    pill(st("catalogue"), "Catalogue", st("catalogue") === "ok" ? hm(ctx.catalogue?.at) ?? "ok" : "missed"),
+    pill(inv, "Invoices", inv === "ok" ? hm(ctx.invoices?.publishedAt) ?? "ok" : ctx.invoices?.reason ? String(ctx.invoices.reason).replace(/_/g, " ") : "not published"),
+    pill(st("floors"), "Floors", st("floors") === "ok" ? hm(ctx.floors?.at) ?? "ok" : "missed"),
+    pill(eng === "ok" && inv !== "ok" ? "warn" : eng, "Min/Max", eng !== "ok" ? "missed" : inv !== "ok" ? "on old data" : hm(ctx.targets?.refreshedAt) ?? "ok"),
+    pill(ctx.push?.ok ? "ok" : "idle", "Checkout", ctx.push?.ok ? hm(ctx.push?.at) ?? "ok" : "not live"),
+  ].join("");
 
   // What / Impact / Do — only when a stage failed
-  const wid = bad.length ? `<tr><td style="padding:14px 28px 0"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:${C.redBg};border-radius:10px"><tr><td style="padding:14px 18px;font-size:14px;line-height:1.45">${
+  const wid = bad.length ? `<tr><td style="padding:0 24px 18px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:${C.redBg};border-radius:10px"><tr><td style="padding:14px 16px;font-size:14px;line-height:1.45;color:${C.ink}">${
     bad.map((c) => `<div style="margin:4px 0"><b style="color:${C.redDark}">What</b>&nbsp; ${esc(c.label)}: ${esc(c.detail)}</div><div style="margin:4px 0"><b style="color:${C.redDark}">Impact</b>&nbsp; ${esc(IMPACT[c.key] ?? "")}</div><div style="margin:4px 0"><b style="color:${C.redDark}">Do</b>&nbsp; ${esc(c.remedy)}</div>`).join(`<div style="height:8px"></div>`)
   }</td></tr></table></td></tr>` : "";
 
-  // Cities
+  // City comparison table
   const stale = inv !== "ok";
-  const demandTile = (rows: number | null, bg: string, extra = "") => tile("Demand data", `to ${esc(dayLabel(v.facts.demandThrough))}`,
-    stale ? `${lagDays ?? "?"} days old` : `90 days · ${fmt(rows)} lines${extra}`, stale ? C.redBg : bg, stale ? C.redDark : C.ink, stale ? C.redDark : C.mute);
-  const p = f?.policy;
-  const pmTile = (city: "blr" | "hyd", bg: string, color: string) => p
-    ? `<td valign="top" style="background:${bg};border-radius:10px;padding:14px 16px;width:50%"><div style="font-size:12px;color:${C.mute}">Purchase / Move ON · of ${fmt(p.active)} active</div>${barRow("Purchase", pct(p[city].purchaseOn, p.active), fmt(p[city].purchaseOn), color)}${barRow("Move", pct(p[city].moveOn, p.active), fmt(p[city].moveOn), color)}</td>`
-    : tile("Purchase / Move ON", "—", "not computed last night", bg);
-
   const iv = v.facts.invValue, d = v.facts.invValueDelta;
-  const hydRows = f?.hyd?.ok ? n(f.hyd.invoiceRows) : null;
-  const blrRows = n(v.facts.invoiceRows) !== null && hydRows !== null ? (v.facts.invoiceRows as number) - hydRows : v.facts.invoiceRows;
-  const blr = grid([
-    tile("Inventory value (Max)", iv ? cr(iv.max) : "—", iv ? `${d ? `<span style="color:${d.absMax >= 0 ? C.greenDark : C.redDark};font-weight:600">${lakhMove(d.absMax)} vs yesterday</span> · ` : ""}Min ${cr(iv.min)}` : "not stamped", C.card),
-    tile("SKUs with Min/Max", fmt(v.facts.targets), v.facts.targetsAdded === null ? "" : `${v.facts.targetsAdded} added · ${v.facts.targetsRemoved} removed`, C.card),
-    demandTile(blrRows, C.card, v.facts.unknownPct === null ? "" : ` · ${v.facts.unknownPct}% unknown`),
-    pmTile("blr", C.card, C.greenDark),
-  ]);
-  const blrFoot = `<div style="font-size:13px;color:${C.mute};margin-top:10px">Floors ${fmt(v.facts.floors)}${f?.stock?.blr ? ` · Stock synced ${esc(hm(f.stock.blr))} IST` : ""}</div>`;
-
   const h = f?.hyd?.ok ? f.hyd : null;
+  const hydRows = h ? n(h.invoiceRows) : null;
+  const blrRows = n(v.facts.invoiceRows) !== null && hydRows !== null ? (v.facts.invoiceRows as number) - hydRows : v.facts.invoiceRows;
   const hd = h?.invValue && ctx.hydPrev ? h.invValue.max - ctx.hydPrev.hydMax : null;
-  const hyd = grid([
-    tile("Inventory value (Max)", h?.invValue ? cr(h.invValue.max) : "—", h?.invValue ? `${hd !== null ? `<span style="color:${hd >= 0 ? C.greenDark : C.redDark};font-weight:600">${lakhMove(hd)} vs yesterday</span> · ` : ""}Min ${cr(h.invValue.min)}` : "not computed last night", C.hydCard),
-    tile("SKUs with Min/Max", h ? fmt(h.withTargets) : "—", h ? (f.firstReading ? "first reading" : `${h.added.length} added · ${h.removed.length} removed`) : "", C.hydCard),
-    demandTile(hydRows, C.hydCard),
-    pmTile("hyd", C.hydCard, "#1d4ed8"),
-  ]);
-  const hydFoot = `<div style="font-size:13px;color:${C.mute};margin-top:10px">${h ? `${h.floorsOnly ? "Floors only · " : ""}Floors ${fmt(h.floors)}${h.floorsUploadedAt ? ` (uploaded ${esc(dayLabel(new Date(Date.parse(h.floorsUploadedAt) + IST).toISOString().slice(0, 10)))} ${esc(hm(h.floorsUploadedAt))})` : ""}` : ""}${f?.stock?.hyd ? ` · Stock synced ${esc(hm(f.stock.hyd))} IST` : ""}</div>`;
+  const p = f?.policy;
+  const share = (city: "blr" | "hyd", k: "purchaseOn" | "moveOn") => p ? `${pct(p[city][k], p.active)}%${small(fmt(p[city][k]))}` : "—";
+  const demand = (rows: number | null) => stale
+    ? `<span style="color:${C.redDark}">to ${esc(dayLabel(v.facts.demandThrough))}</span>${small(`${lagDays ?? "?"} days old`, C.redDark, true)}`
+    : `to ${esc(dayLabel(v.facts.demandThrough))}${small(`${fmt(rows)} lines`)}`;
+  const rows: [string, string, string][] = [
+    [`Inventory value (Max)${small("▲▼ vs yesterday")}`, iv ? `${cr(iv.max)}${delta(d ? d.absMax : null)}` : "—", h?.invValue ? `${cr(h.invValue.max)}${delta(hd)}` : "—"],
+    ["Inventory value (Min)", iv ? cr(iv.min) : "—", h?.invValue ? cr(h.invValue.min) : "—"],
+    ["SKUs with Min/Max",
+      `${fmt(v.facts.targets)}${v.facts.targetsAdded === null ? "" : small(signed(v.facts.targetsAdded, v.facts.targetsRemoved ?? 0))}`,
+      h ? `${fmt(h.withTargets)}${small(f.firstReading ? "first reading" : signed(h.added.length, h.removed.length))}` : "—"],
+    ["Demand data", demand(blrRows), h ? demand(hydRows) : "—"],
+    ["Purchase ON", share("blr", "purchaseOn"), share("hyd", "purchaseOn")],
+    ["Move ON", share("blr", "moveOn"), share("hyd", "moveOn")],
+    ["Floors", fmt(v.facts.floors), h ? `${fmt(h.floors)}${h.floorsOnly ? small("floors only") : ""}` : "—"],
+    ["Stock synced", f?.stock?.blr ? esc(hm(f.stock.blr)) : "—", f?.stock?.hyd ? esc(hm(f.stock.hyd)) : "—"],
+  ];
+  const cell = (x: string, first = false) => `<td valign="top" style="padding:10px 0 10px ${first ? 0 : 12}px;border-top:1px solid ${C.line};text-align:${first ? "left" : "right"};font-size:${first ? 13 : 15}px;color:${first ? C.mute : C.ink};font-weight:${first ? 400 : 600}">${x}</td>`;
+  const th = (t: string) => `<th style="text-align:right;font-size:11px;letter-spacing:0.08em;color:${C.mute};font-weight:600;padding:0 0 8px 12px">${t}</th>`;
+  const table = `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse"><tr><th style="padding:0 0 8px"></th>${th("BANGALORE")}${th("HYDERABAD")}</tr>${
+    rows.map(([a, b, c]) => `<tr>${cell(a, true)}${cell(b)}${cell(c)}</tr>`).join("")
+  }</table>${f ? "" : `<div style="font-size:12px;color:${C.mute};margin-top:8px">Hyderabad and Purchase/Move weren't computed by last night's Min/Max run.</div>`}`;
 
-  // System
+  // System (stacked, so a phone cannot crush it)
   const m = v.facts.dbMemory;
   const mp = m ? Math.round(m.swapUsedPct) : null;
   const mColor = mp === null ? C.grey : mp >= 90 ? C.red : mp >= 60 ? C.amber : C.green;
-  const system = `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:${C.card};border-radius:10px"><tr><td style="padding:14px 16px;width:160px" valign="middle"><div style="font-size:12px;color:${C.mute}">Database memory</div><div style="font-size:24px;font-weight:700;color:${mp !== null && mp >= 90 ? C.redDark : C.ink}">${mp === null ? "—" : `${mp}%`} <span style="font-size:13px;font-weight:400;color:${C.mute}">overflow used</span></div></td><td style="padding:14px 16px" valign="middle"><div style="height:8px;border-radius:4px;background:${C.line}"><div style="height:8px;border-radius:4px;background:${mColor};width:${mp ?? 0}%"></div></div><div style="font-size:12px;color:${C.mute};margin-top:6px">${m ? `${fmt(Math.round(m.availableMb))} MB free of ${fmt(Math.round(m.totalMb))} MB · amber at 60% · red at 90%` : "unreadable this morning"}</div></td></tr></table>`;
+  const system = `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:${C.card};border-radius:10px"><tr><td style="padding:14px 16px"><div style="font-size:12px;color:${C.mute}">Database memory</div><div style="font-size:22px;font-weight:700;color:${mp !== null && mp >= 90 ? C.redDark : C.ink};margin:2px 0 8px">${mp === null ? "—" : `${mp}%`} <span style="font-size:13px;font-weight:400;color:${C.mute}">overflow used${m ? ` · ${fmt(Math.round(m.availableMb))} MB free` : ""}</span></div><div style="height:8px;border-radius:4px;background:${C.line}"><div style="height:8px;border-radius:4px;background:${mColor};width:${mp ?? 0}%"></div></div><div style="font-size:12px;color:${C.mute};margin-top:6px">${m ? "amber at 60% · red at 90%" : "unreadable this morning"}</div></td></tr></table>`;
 
   // Worth a look
   const items = worthALook(v, ctx);
   const attachments = items.map((i) => i.file).filter((x): x is Attachment => !!x);
   const worth = items.length
-    ? label("Worth a look") + items.map((i) => `<table role="presentation" cellspacing="0" cellpadding="0" style="margin:6px 0"><tr><td valign="top" style="padding:7px 10px 0 0"><div style="width:8px;height:8px;border-radius:4px;background:${i.dot}"></div></td><td style="font-size:14px;line-height:1.45;color:${C.ink}">${i.html}${i.file ? ` <span style="color:#1d4ed8;font-weight:600;white-space:nowrap">See ${esc(i.file.name)} (attached)</span>` : ""}</td></tr></table>`).join("")
+    ? label("Worth a look") + items.map((i) => `<table role="presentation" cellspacing="0" cellpadding="0" style="margin:6px 0"><tr><td valign="top" style="padding:7px 10px 0 0"><div style="width:8px;height:8px;border-radius:4px;background:${i.dot}"></div></td><td style="font-size:14px;line-height:1.45;color:${C.ink}">${i.html}${i.file ? ` <span style="color:#1d4ed8;font-weight:600;white-space:nowrap">See ${esc(i.file.name)}</span>` : ""}</td></tr></table>`).join("")
     : "";
 
-  const noFacts = f ? "" : `<div style="font-size:12px;color:${C.mute};margin-top:8px">Hyderabad and Purchase/Move figures weren't computed by last night's Min/Max run.</div>`;
-
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(subject)}</title></head>
-<body style="margin:0;background:#eef1f4;font-family:Inter,Segoe UI,Helvetica,Arial,sans-serif;color:${C.ink}">
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#eef1f4"><tr><td align="center" style="padding:24px 12px">
-<table role="presentation" width="600" cellspacing="0" cellpadding="0" style="max-width:600px;width:100%;background:#fff;border:1px solid #dde3ea;border-radius:14px;overflow:hidden">
+  const sec = (inner: string, pad = "0 24px 22px") => `<tr><td style="padding:${pad}">${inner}</td></tr>`;
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>${esc(subject)}</title></head>
+<body style="margin:0;padding:0;background:#ffffff;font-family:Inter,Segoe UI,Helvetica,Arial,sans-serif;color:${C.ink}">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#ffffff"><tr><td align="center" style="padding:0">
+<table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;max-width:760px;background:#ffffff">
 ${banner}
-${section(label("The night, in order") + steps)}
+${sec(label("The night") + `<div>${night}</div>`, "18px 24px 14px")}
 ${wid}
-${section(label("Bangalore") + blr + blrFoot)}
-${section(label("Hyderabad") + hyd + hydFoot + noFacts)}
-${section(label("System") + system)}
-${worth ? `<tr><td style="padding:18px 28px 20px">${worth}</td></tr>` : `<tr><td style="padding:6px"></td></tr>`}
-<tr><td style="border-top:1px solid ${C.line};padding:14px 28px;font-size:12px;color:${C.mute}">No email by 06:40 = the watchdog itself is down.</td></tr>
+${sec(table)}
+${sec(label("System") + system)}
+${worth ? sec(worth) : ""}
+<tr><td style="border-top:1px solid ${C.line};padding:14px 24px;font-size:12px;color:${C.mute}">No email by 06:40 = the watchdog itself is down. Lists are attached as CSV.</td></tr>
 </table></td></tr></table></body></html>`;
   return { html, attachments };
 }

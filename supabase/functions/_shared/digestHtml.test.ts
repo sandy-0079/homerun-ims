@@ -35,22 +35,31 @@ describe("renderDigestHtml — green morning", () => {
     expect(html).toContain("All good last night");
     expect(html).toContain("demand through 1 Jan");
   });
-  it("shows both cities with the same four cards", () => {
+  it("compares both cities in one table", () => {
+    expect(html).toContain("BANGALORE");
+    expect(html).toContain("HYDERABAD");
     expect(html).toContain("₹11.80 Cr");
     expect(html).toContain("₹79.4 L");        // Hyderabad Max
-    expect(html).toContain("▲ ₹0.4 L vs yesterday"); // 7,942,714 − 7,900,000
+    expect(html).toContain("▲ ₹0.4 L"); // 7,942,714 − 7,900,000
     expect(html).toContain("892");
-    expect((html.match(/Purchase \/ Move ON/g) || []).length).toBe(2);
+    expect(html).toContain("Purchase ON");
+    expect(html).toContain("Move ON");
     expect(html).toContain("68%");  // 2182/3201
     expect(html).toContain("28%");  // 912/3201
   });
   it("gives a list line its CSV, and escapes every value", () => {
-    expect(html).toContain("See no-category.csv (attached)");
+    expect(html).toContain("See no-category.csv");
     expect(attachments.map((a) => a.name)).toEqual(["no-category.csv"]);
     expect(attachments[0].csv).toBe('sku,name\r\nGEARBOX,"Motor, with ""gearbox"""\r\n');
   });
   it("uses tables, never flex or grid (Outlook)", () => {
     expect(html).not.toMatch(/display:\s*(flex|grid)/);
+  });
+  // The Gmail iPhone app shrinks a fixed-width table to fit: that is what squeezed
+  // the first preview. The container must be fluid with a max width.
+  it("has no fixed-width container", () => {
+    expect(html).not.toMatch(/<table[^>]*\swidth="(600|760)"/);
+    expect(html).toContain("max-width:760px");
   });
 });
 
