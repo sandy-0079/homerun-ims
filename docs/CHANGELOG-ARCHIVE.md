@@ -591,6 +591,26 @@ Clickable column header sorting (Item Name, Brand, AFS, Req Qty, Date, Est. Deli
 ### 14. Dead stock logic — Min=Max=0 everywhere ✅ Shipped (2026-05-23)
 Dead stock SKUs now get Min=Max=0 at all DS and DC locations, overriding all floors (New DS Floor, SKU Floor) as the absolute last post-blend step. Previously DS had Max=Min (non-zero) and DC used dcDeadMult×0.25. New behaviour: no PO or TO raised, Stock Health filters them out (0/0 excluded from table). `dcDeadMult` param in Logic Tweaker is now a no-op. Applies to Standard, Fixed Unit Floor, and Network Design paths.
 
+
+### 53. Nightly digest v2 + `sync-invoices` v10 ✅ Built (2027-01-02)
+After the 2026-12-31 night published nothing (a catch-up day folded into the plan needed 13 chunks for 12
+slots) and the Micro database crashed during a hand-run save:
+- **`sync-invoices` v10:** the plan is yesterday + D-3 only; one missing day is caught up afterwards as a
+  separate publish, only if the slots left fit it (sized from that night's own invoice counts). Status
+  writes carry the last publish forward; the 18 MB row is read once a night, not twice. Harness: real
+  bundle, 1,100 and 600 invoices/day, 12-31 replay (v9 published nothing, v10 yesterday at slot 10).
+- **Digest v2 (`nightly-digest` v12+):** owner-designed over four rounds of previews. Layout C: banner with
+  a DB memory chip (swap; amber ≥ 60%, red ≥ 90%), "Nightly crons" pills, one Bangalore-vs-Hyderabad table
+  (stock on hand at cost, days of holding with "Max plans N", inventory value Max/Min, SKUs, demand,
+  Purchase/Move ON, floors, stock synced), "Worth a look" with one CSV attachment per list. Tables only,
+  fluid to 960px: the first card layout was squeezed by the Gmail iPhone app (a fixed-width table is
+  shrunk to fit). Behind `DIGEST_FORMAT` (`text` = the old email); preview mode mails one configured
+  recipient and writes nothing. Recipients: owner + 2 colleagues from 2027-01-03.
+- **Facts come from the engine run** (`src/nightlyFacts.js`), because the digest must not read the big
+  rows. Bangalore engine output verified identical before and after on live data.
+- First readings: Hyderabad 892 SKUs, Max ₹79.4 L; days of holding Bangalore 32 (Max plans 24), Hyderabad
+  52 (Max plans 32) — stock on hand well above Max in both cities.
+
 ---
 
 ## Retired from the root preamble — 2026-09-28

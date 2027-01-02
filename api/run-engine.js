@@ -22,9 +22,12 @@
 // is visible in one place (`select jobname, schedule from cron.job`) and rollback
 // is `select cron.unschedule('engine-run-nightly')`.
 //
-// ⚠ WRITES ONLY THE `params` TABLE — `toTargets_shadow` / `toTargets`, plus its own
-// status row. It never touches `team_data`, exactly like `applyAndRun`. So it
-// cannot disturb stockData, poData, toData or the catalogue.
+// ⚠ WRITES ONLY ITS OWN ROWS — `toTargets_shadow` / `toTargets` and its status row in
+// `params`, and (since 2027-01-02, LIVE mode only, after everything else) the digest's
+// `params/nightlyFacts` + `team_data/nightly_snapshot`. That snapshot is the ONE
+// team_data row it writes, and nothing else reads it. It never writes
+// `team_data/global` or `invoice_data`, so it cannot disturb stockData, poData, toData
+// or the catalogue.
 //
 // ⚠ ONE OUTBOUND CALL (#46, 2026-12-05): in live mode, after both rows above are
 // written, it POSTs the PO targets to the checkout config API and records the

@@ -97,7 +97,7 @@ Run the check after editing any of them — it proves nothing was lost against t
 | Layer | Detail |
 |---|---|
 | Frontend | React + Vite + Recharts, deployed on Vercel |
-| Database | Supabase Pro + Micro compute (tables: `params`, `overrides`, `team_data`) |
+| Database | Supabase Pro + **Small** compute since 2026-12-31 (was Micro; it ran out of memory mid-save and crashed — #52) (tables: `params`, `overrides`, `team_data`) |
 | Engine | `src/engine/` — modular strategy dispatcher + Web Worker |
 | Supabase URL | https://rgyupnrogkbugsadwlye.supabase.co |
 | Supabase Anon Key | eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJneXVwbnJvZ2tidWdzYWR3bHllIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI3NzgzMzgsImV4cCI6MjA4ODM1NDMzOH0.sbZh8CbmW7hhpiUCg5OoS7hQzHaNqExkaAlACEqJ9sc |
@@ -481,9 +481,9 @@ which numbers are taken.
 | 40 | Stock sync `per_page` probe | only safe route to a ~10-min stock cycle; never compress the stagger |
 | 43 | A failed Upload Data save is silent | a 7.5 MB row write timed out against a stock sync and the floors were lost with no error; retry + alert + no write after a failed read |
 | 41 | Split-shipment invoices (from 09-24) | **decided 2026-10-08: build** the order-line merge; spec + build plan in Open Work |
-| 52 | `invoice_data` is an ~18 MB single-row write | publish now verified + 60 s timeout (#44 closed); compact storage or split rows before it outgrows that |
-| 45 | Hyderabad (HYDS01) follow-ups | rollout steps, `SYNC_GROUPS`/`PULL_GROUPS` at cron time, PO freshness gate before the Engine flip; #51 HYD flag follow-ups (checkout push, digest line, Zero Sale tags, Supplier/Dead Stock asymmetry) |
-| 46 | PO-targets push rollout | preprod → **Shopify SKU-match gate** → prod, fresh token |
+| 52 | `invoice_data` is an ~18 MB single-row write | **crashed the Micro DB 2026-12-31** (→ Small); memory climbing again, now watched by the digest's DB memory chip; compact storage or split rows |
+| 45 | Hyderabad (HYDS01) follow-ups | ⚠ **Pati went to Engine mode 2026-12-29** (`hydGlobal.floorsOnly.HYDS01=false`) — the PO freshness gate planned for before the flip was never built; rollout steps, `SYNC_GROUPS`/`PULL_GROUPS` at cron time; #51 HYD flag follow-ups (checkout push, digest line, Zero Sale tags, Supplier/Dead Stock asymmetry) |
+| 46 | PO-targets push rollout | preprod unreachable (`api-preprod.home-run.co` = private 10.60.49.7, dev team must expose it) → **Shopify SKU-match gate** → prod, fresh token; digest shows "Checkout: not live" on ANY failure — change that label when prod goes live |
 | — | *Later, not urgent* | IMS reads the canonical stored result instead of recomputing client-side |
 
 
@@ -497,7 +497,7 @@ one reason: **the numbers are stable IDs that appear in commit messages and PRs,
 are never renumbered or reused** — and an index that left the file with the entries would
 let the next feature silently reuse a taken number.
 
-**Highest used: 52. `33` was never used (a gap, not a free slot, leave it). Next: 53.**
+**Highest used: 53. `33` was never used (a gap, not a free slot, leave it). Next: 54.**
 
 | # | what | shipped | live documentation |
 |---|---|---|---|
@@ -553,6 +553,7 @@ let the next feature silently reuse a taken number.
 | 50 | Access follow-ups | **open** | Open Work § |
 | 51 | HYD_PURCHASE / HYD_MOVE — Hyderabad's own Zoho policy flags; 4 tags in both PO files | **LIVE 2026-12-21** (frontend + `sync-catalogue` v13; first HYD values land the 21:55 IST run) | `src/tabs/CLAUDE.md` PO § · `src/engine/CLAUDE.md` Purchase/Move § · spec in `docs/superpowers/specs/` |
 | 52 | `invoice_data` single-row size (~18 MB, growing) | **open** | Open Work § |
+| 53 | Nightly digest v2: one-glance HTML email, both cities (Hyderabad computed nightly), days of holding, CSV lists, DB memory; `sync-invoices` v10 yesterday-first | **built 2027-01-02** · HTML behind `DIGEST_FORMAT` (go-live = set it to `html`) | `supabase/functions/CLAUDE.md` (digest cron line, row inventory) · archive |
 
 
 ## Deferred

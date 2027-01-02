@@ -710,6 +710,11 @@ and the params-row rule are in root `CLAUDE.md`, which loads automatically.
   `nightly-digest` is the only reader and writer of both; history is `{days:[{date,min,max}]}`,
   idempotent by IST date, trimmed to 60; **first real entry written 2026-08-05**, so the email's ₹ delta
   line starts appearing from 2026-08-06).
+  **`nightlyFacts`** (params) + **`nightly_snapshot`** (team_data, ~320 KB) — new 2027-01-02 (#53), written
+  ONLY by `api/run-engine.js` in live mode, AFTER its other writes (non-fatal). Facts = Hyderabad's
+  numbers, Purchase/Move shares, days of holding (stock at cost ÷ 14-day daily sales at cost), settings and
+  input diffs; the snapshot is tomorrow's baseline and moves once per IST day (the engine fires twice).
+  Only `nightly-digest` reads `nightlyFacts`; nothing reads the snapshot except the next engine run.
   **`poTargetsPushStatus`** (new 2026-12-05, #46 — written ONLY by `api/run-engine.js` in live mode,
   and only once the push is configured; the outcome of the nightly push to the checkout config API.
   Deliberately separate from `engineRunStatus` so a failed push can never make a healthy run look

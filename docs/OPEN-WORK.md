@@ -36,7 +36,10 @@ Since #49 the anon key reads nothing from `team_data`/`params`/`overrides`; IMS 
    writes).
 5. **Brevo DKIM for `home-run.co`.** Sign-in emails arrived in the Inbox on the 2026-12-15 test, but without
    DKIM some mailboxes will send them to Spam (Sales & Margin saw this). Needs DNS records from whoever
-   manages the domain.
+   manages the domain. **Also the cause of Gmail's yellow "Be careful with this message" strip on the
+   nightly digest** (From = the owner's own address, sent by Brevo unauthenticated). Checked 2027-01-02:
+   DNS is at GoDaddy (`domaincontrol.com`), no `brevo._domainkey`, DMARC `p=none`. Fix: Brevo → Senders &
+   IP → Domains → Add `home-run.co` → paste its records into GoDaddy. The digest has 3 recipients now.
 6. **TO-tool view for unflagged users.** A self-signed-up user can open the TO tool and only fails at
    Generate. Hiding it needs a small change in homerun-to (read `to_access` from the session).
 
@@ -342,8 +345,15 @@ so this is headroom, not an outage. It grows with Pati and volume (8.6 MB Aug �
 - **Options, cheapest first:** compact storage (rows as arrays, not 6-key objects ≈ −60%) — but **every
   reader** of `invoiceData` changes (App load, `api/run-engine.js`, Zero Sale, scripts, the round-trip
   test); or split by month into several rows. Either is a project with a frozen-snapshot replay.
-- Also unexplained: the **2026-12-27 21:15 UTC Postgres restart** ("not properly shut down"). If it recurs,
-  check the memory graph — a large write on Micro is a suspect, not a finding.
+- ~~Also unexplained: the 2026-12-27 Postgres restart~~ — **explained 2026-12-31: memory.** A hand-run save
+  at 11:36 IST crashed Postgres (503s to IMS + the TO tool for ~7 s); the dashboard showed the Micro's 1 GB
+  swap full all morning and memory commitment SEVERE. **Upgraded to Small (2 GB) at 11:52 IST.** Two days
+  later swap was back to ~50% — the row is the pressure, and the upgrade bought time, not a fix. The digest
+  now shows a DB memory chip (amber ≥ 60% swap, red ≥ 90%).
+- **Related, `sync-invoices` v10 (2027-01-02):** yesterday + D-3 always publish first; a missing day is caught
+  up as a SEPARATE publish only if the slots left fit it. At ~1,000–1,150 invoices/day a weekday night
+  rarely has room, so the D-3 recheck fills the day instead. If faster catch-up matters, add slots (e.g.
+  `:00` in hours 19–22 UTC) — a cron change, and `SLOT_HOURS_UTC`/`SLOT_MINUTES` must follow.
 
 ### 41. Split-shipment invoices — DECIDED 2026-10-08: build the merge (not started)
 **From 2026-09-24 Zoho raises one invoice per shipment.** The engine counts one invoice **line** as one
@@ -378,8 +388,12 @@ Spec: `docs/superpowers/specs/2026-11-10-hyderabad-hyds01-design.md`.
   hidden until HYDS01 has synced once).
 - **Deliberate for now:** Bangalore's Zero Sale list and Data Health read raw `invoiceData`, HYDS01
   rows included — same as `main`.
-- **Before the Engine flip:** a demand-freshness gate on the Hyderabad PO (none today; floors-only
-  reads no demand). ~~a Zoho "HYD Purchase" field~~ **done 2026-12-21 (#51)**: `cf_hyd_purchase` /
+- **⚠ THE ENGINE FLIP HAPPENED 2026-12-29** (`params/hydGlobal.floorsOnly.HYDS01 = false`, set in the
+  browser at 05:20 UTC; found 2027-01-02). The demand-freshness gate on the Hyderabad PO that was meant to
+  come first was **never built** — build it, or confirm with the owner it is not needed. Since 2027-01-02
+  the nightly engine run also computes Pati (same `runHydEngine`) for the digest only; nothing else reads it.
+- ~~**Before the Engine flip:** a demand-freshness gate on the Hyderabad PO (none today; floors-only
+  reads no demand).~~ ~~a Zoho "HYD Purchase" field~~ **done 2026-12-21 (#51)**: `cf_hyd_purchase` /
   `cf_hyd_move`, Bangalore's flags no longer reach Pati. Later: nightly Pati floors-sheet sync.
 - **HYD_PURCHASE / HYD_MOVE follow-ups (#51, logged 2026-12-21, owner: "pick up later"):**
   1. **HYD_MOVE acts on nothing, by design** — Pati has no DC, so no DC→DS arc. If Hyderabad ever gets a
