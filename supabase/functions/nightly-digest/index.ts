@@ -21,6 +21,8 @@
 //     team_data/global. Row counts come from stamps that already exist.
 //   * writes exactly ONE row, `params/digestHistory`, which nothing else touches
 //   * no frontend involvement
+//   * one GET of the database's own Prometheus metrics (2027-01-02, memory line) —
+//     read-only, 8 s timeout, and any failure becomes "unreadable", never an error
 //
 // ⚠ DELIVERABILITY, measured 2026-08-04. Brevo sends on behalf of @home-run.co
 // without SPF/DKIM alignment, which is the same signature as domain spoofing — and
@@ -35,7 +37,7 @@
 // SUPABASE_SERVICE_ROLE_KEY.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { assessNight, renderDigest, appendHistory, istDateOf } from "../_shared/nightlyDigest.ts";
+import { assessNight, renderDigest, appendHistory, istDateOf, parseNodeMemory, type MemoryReading } from "../_shared/nightlyDigest.ts";
 
 const HISTORY_ROW = "digestHistory";
 const STATUS_ROW = "digestStatus";
@@ -84,8 +86,22 @@ Deno.serve(async (req) => {
       readRow("toAudit"),
     ]);
 
+    // Database memory. Basic auth service_role:<service key> is Supabase's documented
+    // access to this endpoint. Never throws: a failed probe is reported as unreadable.
+    let memory: MemoryReading | null = null;
+    try {
+      const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/customer/v1/privileged/metrics`, {
+        headers: { Authorization: `Basic ${btoa(`service_role:${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`)}` },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (r.ok) memory = parseNodeMemory(await r.text());
+      else console.error(`nightly-digest: metrics ${r.status} (memory line unreadable)`);
+    } catch (e) {
+      console.error("nightly-digest: metrics read failed (memory line unreadable):", String(e));
+    }
+
     const history = Array.isArray(historyRow?.days) ? historyRow.days : [];
-    const verdict = assessNight({ now, invoices, catalogue, floors, engine, targets, history, toAudit });
+    const verdict = assessNight({ now, invoices, catalogue, floors, engine, targets, history, toAudit, memory });
     const { subject, text } = renderDigest(verdict);
 
     // ── Record today's inventory value, for tomorrow's delta ──────────────────
@@ -140,6 +156,7 @@ Deno.serve(async (req) => {
       level: verdict.level, sent, send, recipients: to.length, recorded,
       checks: verdict.checks.map((c) => ({ key: c.key, level: c.level, lag: c.lag, mode: c.mode })),
       flags: verdict.flags.map((f) => f.key),
+      dbMemory: memory ? { swapUsedPct: Math.round(memory.swapUsedPct), availableMb: Math.round(memory.availableMb) } : null,
       subject,
     };
     // Every exit path records itself — a total failure that writes nothing is

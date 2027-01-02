@@ -64,7 +64,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { zohoFetchWithRetry } from "../_shared/zohoClient.ts";
 import { mapInvoiceToRows, assessCoverage, type InvoiceRow } from "../_shared/invoiceMap.ts";
 import { mergeInvoiceRows } from "../_shared/invoiceMerge.ts";
-import { planNightDates, sliceToFetch, advance, missingRecentDates, pendingAction, type DateProgress } from "../_shared/invoiceCursor.ts";
+import { planNightDates, sliceToFetch, advance, pendingAction, slotsLeftAfter, pickCatchUpDate, isStaleCatchUp, type DateProgress } from "../_shared/invoiceCursor.ts";
 import { writeTargetVerified } from "../_shared/invoicePublish.ts";
 import { shouldRun } from "../_shared/syncCooldown.ts";
 
@@ -84,10 +84,18 @@ const UNKNOWN_SKU_LIMIT = 1;       // % — healthy runs measure 0.02-0.1%
 const ORG_FIRST_DATE = "2026-07-01";
 const COOLDOWN_MS = 15 * 60_000;
 const REPUBLISH_GUARD_MS = 12 * 3600_000;
-// Self-healing plan + publish retry (2026-12-30) — see invoiceCursor.ts / invoicePublish.ts.
-const GAP_LOOKBACK_DAYS = 7;          // re-pull any of the last 7 days the stored row lacks…
-const GAP_MAX_PER_NIGHT = 2;          // …at most 2 extra per night (~3 extra slots of 12)
+// Publish retry (2026-12-30) — see invoicePublish.ts.
 const PENDING_MAX_AGE_MS = 20 * 3600_000; // a pull unpublished this long is discarded, not published
+// Catch-up (2027-01-02) — see invoiceCursor.ts "Catch-up is a SEPARATE, second publish".
+// Missing days are NOT part of the night's plan any more. After yesterday + D-3 have
+// published, a spare slot starts ONE missing day as its own pull and publish, and only
+// if the slots left can finish it.
+const GAP_LOOKBACK_DAYS = 7;              // any of the last 7 days the stored row lacks
+const SLOT_HOURS_UTC = [19, 20, 21, 22];  // ⚠ mirrors cron `5,15,25 19-22 * * *` —
+const SLOT_MINUTES = [5, 15, 25];         //   change both together
+const CATCHUP_MARGIN_SLOTS = 1;           // one spare slot for a retry round
+const CATCHUP_DEFAULT_INVOICES = 1200;    // estimate when tonight's count is unknown
+const CATCHUP_MAX_AGE_MS = 6 * 3600_000;  // the window is 3h20m; older = last night's
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -107,8 +115,11 @@ type Cursor = {
   publishPending?: boolean;
   pendingSince?: string | null;
   publishAttempts?: number;
-  gapDates?: string[];      // dates added by the self-healing plan, for the report
-  basePlan?: string[];      // the plan before gap dates — what "already published" compares
+  gapDates?: string[];      // the catch-up date(s) of a kind:"gap" pull, for the report
+  basePlan?: string[];      // the night's yesterday + D-3 — what "already published" compares
+  kind?: "base" | "gap";    // base = yesterday + D-3; gap = one catch-up day (separate publish)
+  startedAt?: string | null;
+  dateTotals?: Record<string, number>; // invoices listed per date — sizes the next catch-up
 };
 
 async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {
@@ -152,9 +163,22 @@ Deno.serve(async (req) => {
   };
   // The status row is a report, not data: a failure to write it is logged, never
   // allowed to turn a good publish into an error (or mask the real error).
+  //
+  // ⚠ It CARRIES the last publish forward (2027-01-02). The row used to be replaced
+  // wholesale on every slot, so a chunk status dropped `publishedAt`/`publishedPlan`
+  // until the next publish. Harmless while nothing ran after a publish; with catch-up
+  // chunks running AFTER tonight's publish it would have shown IMS and the digest a
+  // healthy night as unpublished. The carried fields always describe what the stored
+  // row really holds, because only a verified publish sets them.
+  const CARRY = ["publishedAt", "publishedPlan", "publishedBasePlan", "storedDates", "dateTotals", "merge", "coverage"];
   const setStatus = async (extra: Record<string, unknown>) => {
     try {
-      await writeRow("params", "invoiceSyncStatus", { ...extra, at: new Date().toISOString(), dryRun });
+      let carried: Record<string, unknown> = {};
+      try {
+        const prev = await readRow("params", "invoiceSyncStatus");
+        for (const k of CARRY) if (prev?.[k] !== undefined) carried[k] = prev[k];
+      } catch { carried = {}; }
+      await writeRow("params", "invoiceSyncStatus", { ...carried, ...extra, at: new Date().toISOString(), dryRun });
     } catch (e) {
       console.error("sync-invoices: status write failed:", String(e));
     }
@@ -187,7 +211,11 @@ Deno.serve(async (req) => {
     const { rows: merged, report } = mergeInvoiceRows(existing, allRows, cursor.done, retention);
 
     const pinPct = allRows.length ? Math.round(allRows.filter((r) => r.pin).length / allRows.length * 100) : 0;
+    // Dates the stored row will hold after this publish (~90 strings). Recorded in the
+    // status row so the catch-up check never has to re-read the ~18 MB row (#52).
+    const storedDates = [...new Set(merged.map((r) => r.date))].sort();
     const stats = {
+      kind: cursor.kind ?? "base", dateTotals: cursor.dateTotals ?? {},
       plan: cursor.plan, dates: cursor.done, degradedDates: cursor.degradedDates, gapDates: cursor.gapDates ?? [],
       rowsFetched: allRows.length,
       pinPct, coverage, merge: report, statusSeen: buf?.statusSeen ?? {},
@@ -250,8 +278,13 @@ Deno.serve(async (req) => {
       catch (e) { console.error("sync-invoices: post-publish buffer clear failed (harmless; next night resets it):", String(e)); }
     }
     await setStatus({
-      ok: true, phase: "published", ...stats, publishAttempts,
-      publishedPlan: cursor.plan, publishedBasePlan: cursor.basePlan ?? cursor.plan,
+      ok: true, phase: "published", ...stats, publishAttempts, storedDates,
+      // ⚠ A catch-up publishes ONE older day, but `publishedPlan` must still name
+      // tonight's dates: the digest reads "published through" as its LATEST date, so
+      // [catch-up day] alone would make a healthy night look two days late. Same value
+      // the old combined publish recorded ([yesterday, D-3, gap]).
+      publishedPlan: cursor.kind === "gap" ? [...(cursor.basePlan ?? []), ...cursor.plan] : cursor.plan,
+      publishedBasePlan: cursor.basePlan ?? cursor.plan,
       publishedAt: new Date().toISOString(),
     });
 
@@ -273,10 +306,22 @@ Deno.serve(async (req) => {
       publishAttempts: raw?.publishAttempts ?? 0,
       gapDates: raw?.gapDates ?? [],
       basePlan: raw?.basePlan ?? raw?.plan ?? [],
+      kind: raw?.kind === "gap" ? "gap" : "base",
+      startedAt: raw?.startedAt ?? null,
+      dateTotals: raw?.dateTotals ?? {},
     };
 
+    // ── A catch-up left over from a previous night never runs ahead of tonight's
+    //    yesterday: drop it (its day is simply tried again once tonight has published).
+    if (isStaleCatchUp(cursor, Date.now(), CATCHUP_MAX_AGE_MS)) {
+      console.log(`sync-invoices: dropping unfinished catch-up of ${cursor.plan.join(", ")} (started ${cursor.startedAt}) — tonight's plan goes first`);
+      await writeRow("team_data", BUFFER_ROW, { chunks: {}, statusSeen: {} });
+      cursor = { pending: [], current: null, done: [], plan: [], degradedDates: [] };
+      await writeRow("params", "invoiceSyncCursor", cursor);
+    }
+
     // ── A finished pull whose publish failed: retry ONLY the write (no Zoho, no
-    //    cooldown). Too old → discard; the self-healing plan refetches its dates.
+    //    cooldown). Too old → discard; the catch-up refetches its dates.
     const pa = pendingAction(cursor, Date.now(), PENDING_MAX_AGE_MS);
     if (pa === "publish") {
       const buf = (await readRow("team_data", BUFFER_ROW)) ?? { chunks: {}, statusSeen: {} };
@@ -284,7 +329,7 @@ Deno.serve(async (req) => {
       return await publishPull(cursor, buf);
     }
     if (pa === "discard") {
-      console.error(`sync-invoices: discarding unpublished pull of ${cursor.done.join(", ")} (pending since ${cursor.pendingSince}) — the self-healing plan refetches it`);
+      console.error(`sync-invoices: discarding unpublished pull of ${cursor.done.join(", ")} (pending since ${cursor.pendingSince}) — the catch-up refetches it`);
       await writeRow("team_data", BUFFER_ROW, { chunks: {}, statusSeen: {} });
       cursor = { pending: [], current: null, done: [], plan: [], degradedDates: [] };
       await writeRow("params", "invoiceSyncCursor", cursor);
@@ -307,55 +352,63 @@ Deno.serve(async (req) => {
 
       const status = await readRow("params", "invoiceSyncStatus");
 
-      // Eight slots fire per night; without this the ones after a successful publish
-      // would re-pull the same dates from scratch.
-      // Compared on the BASE plan: gap dates are added after this check, so a night that
-      // published [yesterday, D-3, gap] must still read as done to the later slots.
+      // Twelve slots fire per night; without this the ones after a successful publish
+      // would re-pull the same dates from scratch. Compared on the BASE plan, which a
+      // catch-up publish also records, so a night that published yesterday + D-3 and
+      // then a catch-up day still reads as done.
       const publishedBase: string[] | undefined = status?.publishedBasePlan ?? status?.publishedPlan;
       const sameAsPublished = publishedBase?.length === plan.length &&
         publishedBase.every((d: string, i: number) => d === plan[i]);
       const publishedRecently = status?.publishedAt &&
         Date.now() - Date.parse(status.publishedAt) < REPUBLISH_GUARD_MS;
       if (sameAsPublished && publishedRecently && !body.force && !body.from) {
-        console.log("sync-invoices: plan already published tonight, nothing to do");
-        return json({ ok: true, skipped: true, reason: "already_published", plan });
-      }
-
-      // Guards the org against repeated manual invocations, never against a drain.
-      // 2026-07-27: hand-testing pushed ~1,900 calls in 15 min and starved a stock cron.
-      const gate = shouldRun({
-        lastRunAt: status?.at ?? null,
-        now: Date.now(),
-        cooldownMs: COOLDOWN_MS,
-        hasPending: false,
-        force: !!body.force,
-      });
-      if (!gate.run) {
-        console.log(`sync-invoices: skipped (${gate.reason}), ${gate.waitSec}s left`);
-        return json({ ok: true, skipped: true, reason: gate.reason, waitSec: gate.waitSec });
-      }
-
-      // Self-healing: also re-pull recent days the STORED row lacks (never the status
-      // row — it claimed "published" over both lost nights). Skipped for a manual
-      // from/to run, and skipped if the row could not be read (an unread row would
-      // look like every day is missing).
-      let gapDates: string[] = [];
-      if (!body.from) {
-        const target = await readRow("team_data", TARGET_ROW);
-        const storedRows: InvoiceRow[] | undefined = target?.invoiceData;
-        if (storedRows?.length) {
-          gapDates = missingRecentDates(new Set(storedRows.map((r) => r.date)), plan[0], {
-            lookbackDays: GAP_LOOKBACK_DAYS, max: GAP_MAX_PER_NIGHT, notBefore: ORG_FIRST_DATE, exclude: plan,
-          });
-        } else {
-          console.error("sync-invoices: target row unreadable or empty — gap check skipped, plan unchanged");
+        // Tonight's yesterday + D-3 are in. Use a spare slot for ONE missing day — as its
+        // own pull and publish — only if the slots left can finish it.
+        const totals = Object.values((status?.dateTotals ?? {}) as Record<string, number>).filter((n) => Number.isFinite(n));
+        const pick = pickCatchUpDate({
+          storedDates: Array.isArray(status?.storedDates) ? status.storedDates : null,
+          yesterday: plan[0],
+          exclude: plan,
+          lookbackDays: GAP_LOOKBACK_DAYS,
+          notBefore: ORG_FIRST_DATE,
+          slotsLeft: slotsLeftAfter(Date.now(), SLOT_HOURS_UTC, SLOT_MINUTES),
+          estInvoices: totals.length ? Math.max(...totals) : CATCHUP_DEFAULT_INVOICES,
+          chunkSize: CHUNK_INVOICES,
+          marginSlots: CATCHUP_MARGIN_SLOTS,
+        });
+        if (!pick.date) {
+          console.log(`sync-invoices: plan already published tonight, nothing to do (catch-up: ${pick.reason})`);
+          return json({ ok: true, skipped: true, reason: "already_published", plan, catchUp: pick });
         }
-      }
-      const fullPlan = [...plan, ...gapDates];
+        cursor = {
+          pending: [pick.date], current: null, done: [], plan: [pick.date], basePlan: plan,
+          gapDates: [pick.date], degradedDates: [], kind: "gap", startedAt: new Date().toISOString(), dateTotals: {},
+        };
+        await writeRow("team_data", BUFFER_ROW, { chunks: {}, statusSeen: {}, startedAt: cursor.startedAt });
+        console.log(`sync-invoices: tonight's plan is published — catching up missing ${pick.date} (${pick.slotsNeeded} slot(s) needed)`);
+      } else {
+        // Guards the org against repeated manual invocations, never against a drain.
+        // 2026-07-27: hand-testing pushed ~1,900 calls in 15 min and starved a stock cron.
+        const gate = shouldRun({
+          lastRunAt: status?.at ?? null,
+          now: Date.now(),
+          cooldownMs: COOLDOWN_MS,
+          hasPending: false,
+          force: !!body.force,
+        });
+        if (!gate.run) {
+          console.log(`sync-invoices: skipped (${gate.reason}), ${gate.waitSec}s left`);
+          return json({ ok: true, skipped: true, reason: gate.reason, waitSec: gate.waitSec });
+        }
 
-      cursor = { pending: fullPlan, current: null, done: [], plan: fullPlan, basePlan: plan, gapDates, degradedDates: [] };
-      await writeRow("team_data", BUFFER_ROW, { chunks: {}, statusSeen: {}, startedAt: new Date().toISOString() });
-      console.log(`sync-invoices: starting night, plan ${fullPlan.join(", ")}${gapDates.length ? ` (refilling missing ${gapDates.join(", ")})` : ""}`);
+        // ⚠ The plan is yesterday + D-3 ONLY. Missing days used to be folded in here and
+        // on 2026-12-31 that made the plan too big to finish, so nothing published. They
+        // are now caught up afterwards, above, as a separate publish.
+        const startedAt = new Date().toISOString();
+        cursor = { pending: plan, current: null, done: [], plan, basePlan: plan, gapDates: [], degradedDates: [], kind: "base", startedAt, dateTotals: {} };
+        await writeRow("team_data", BUFFER_ROW, { chunks: {}, statusSeen: {}, startedAt });
+        console.log(`sync-invoices: starting night, plan ${plan.join(", ")}`);
+      }
     }
 
     // ── Pick up (or begin) a date.
@@ -369,6 +422,7 @@ Deno.serve(async (req) => {
         if (!d.page_context?.has_more_page) break;
       }
       cursor.current = { date, ids, total: ids.length, offset: 0, retryIds: [], round: 0 };
+      cursor.dateTotals = { ...(cursor.dateTotals ?? {}), [date]: ids.length };
       // Persist before fetching so a crash doesn't re-list the whole day.
       await writeRow("params", "invoiceSyncCursor", cursor);
       console.log(`sync-invoices: ${date} listed ${ids.length} invoices`);

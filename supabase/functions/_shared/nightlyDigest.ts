@@ -212,6 +212,44 @@ function reasonOf(row: any): string | null {
   return typeof general === "string" && general ? general : null;
 }
 
+// ── Database memory (2027-01-02) ───────────────────────────────────────────
+//
+// WHY. On 2026-12-31 the database (then Micro, 1 GB RAM) crashed in the middle of
+// the ~18 MB invoice save. The dashboard showed its 1 GB swap FULL all morning; the
+// nightly save was only the last straw. Nothing in this email could have warned of it.
+// After the upgrade to Small, swap went 0 → ~50% in two days.
+//
+// ⚠ SWAP, not "committed vs limit". Committed memory sat at ~137% of the limit on a
+// perfectly healthy morning (2027-01-02), so a line on it would be amber every day and
+// teach the reader to skim. Swap filling is what preceded the crash.
+//
+// ⚠ AN UNREADABLE READING NEVER RAISES THE LEVEL — the one deliberate exception to
+// "unknown resolves to red" above. This line watches the database, not the chain; a
+// failed probe is not evidence of anything, and a red that is really "the metrics
+// endpoint blinked" would discredit the reds that matter.
+export type MemoryReading = { totalMb: number; availableMb: number; swapTotalMb: number; swapUsedPct: number };
+
+const MEM_AMBER_SWAP_PCT = 60;
+const MEM_RED_SWAP_PCT = 90;
+
+/** Reads node_exporter text from /customer/v1/privileged/metrics. Null if any field is missing. */
+export function parseNodeMemory(text: string): MemoryReading | null {
+  const get = (k: string): number | null => {
+    const m = String(text ?? "").match(new RegExp(`^node_memory_${k}_bytes(?:\\{[^}]*\\})?\\s+([0-9.eE+]+)\\s*$`, "m"));
+    const v = m ? Number(m[1]) : NaN;
+    return Number.isFinite(v) ? v : null;
+  };
+  const total = get("MemTotal"), avail = get("MemAvailable"), swapT = get("SwapTotal"), swapF = get("SwapFree");
+  if (total === null || avail === null || swapT === null || swapF === null || total <= 0) return null;
+  const MB = 1024 * 1024;
+  return {
+    totalMb: total / MB,
+    availableMb: avail / MB,
+    swapTotalMb: swapT / MB,
+    swapUsedPct: swapT > 0 ? ((swapT - swapF) / swapT) * 100 : 0,
+  };
+}
+
 type Input = {
   now: number;
   invoices: any;
@@ -223,6 +261,8 @@ type Input = {
   history?: unknown;
   /** params/toAudit — written by create-to. Read ONLY for the skipped-line summary. */
   toAudit?: any;
+  /** Database memory from the metrics endpoint; null = could not read (never alerts). */
+  memory?: MemoryReading | null;
 };
 
 export function assessNight(input: Input) {
@@ -488,6 +528,19 @@ export function assessNight(input: Input) {
     });
   }
 
+  // Database memory — see MemoryReading above for why swap, and why unreadable is green.
+  const mem = input.memory ?? null;
+  if (mem && mem.swapUsedPct >= MEM_AMBER_SWAP_PCT) {
+    flags.push({
+      key: "dbMemory",
+      level: mem.swapUsedPct >= MEM_RED_SWAP_PCT ? "red" : "amber",
+      detail: `database memory is tight: ${Math.round(mem.swapUsedPct)}% of swap in use, ${Math.round(mem.availableMb)} MB free — `
+        + (mem.swapUsedPct >= MEM_RED_SWAP_PCT
+          ? `this is what preceded the 2026-12-31 crash; upgrade compute (Project Settings → Compute) before tonight's save`
+          : `watch it; if it keeps climbing, upgrade compute or shrink the invoice row (#52)`),
+    });
+  }
+
   // ── inventory value: the directional line ──────────────────────────────────
   // ⚠ STAMPED BY THE ENGINE RUN, not derived here. params/toTargets carries DS
   // columns only and DC-inventorised Active SKUs only, so a value computed from it
@@ -571,6 +624,7 @@ export function assessNight(input: Input) {
       // a few percent of value drift, and it needs no history to detect.
       targetsAdded: num(input.engine?.change?.counts?.added),
       targetsRemoved: num(input.engine?.change?.counts?.removed),
+      dbMemory: mem,
     },
   };
 }
@@ -586,6 +640,7 @@ const FLAG_LABEL: Record<string, string> = {
   policyUnrecognised: "unreadable Purchase/Move value",
   unknownSku: "unknown-SKU rate rising",
   targetsBehind: "targets behind published demand",
+  dbMemory: "database memory",
 };
 
 export function renderDigest(v: Verdict): { subject: string; text: string } {
@@ -656,6 +711,12 @@ export function renderDigest(v: Verdict): { subject: string; text: string } {
       : "— first reading, no prior day to compare";
     lines.push(`Inv Value (Max) ${money(f.invValue.max)}   ${trend}    (Min ${money(f.invValue.min)})`);
   }
+  // Always present, one line: "unreadable" rather than omitted, so a broken probe is
+  // visible instead of looking like a healthy morning that simply had nothing to say.
+  const m = f.dbMemory;
+  lines.push(m
+    ? `database memory: swap ${Math.round(m.swapUsedPct)}% used · ${fmt(Math.round(m.availableMb))} MB free of ${fmt(Math.round(m.totalMb))} MB`
+    : `database memory: unreadable`);
   // ── TO lines dropped because Zoho has the item inactive ────────────────────
   // ⚠ ADMIN-ONLY BY CONSTRUCTION, not by a permission check: this email has one
   // recipient, and that is the entire access-control story. The ground team sees a

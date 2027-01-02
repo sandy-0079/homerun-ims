@@ -420,9 +420,18 @@ still gated and empty would have been wasted requests; DS08 got one the day it w
     no cooldown; a pending pull > 20 h old is discarded. Status `ok:false, reason: publish_failed` → the
     digest reports it. Post-publish the cursor is cleared **before** the buffer, and the buffer only if that
     worked (the 2026-11-08 stale-cursor shape).
-  - **Self-healing plan:** each night also re-pulls up to **2** of the last **7** days missing from the
-    **stored row** (never trust the status row for this — it lied both nights). `already_published` compares
-    the base plan (`publishedBasePlan`).
+  - **Catch-up is a SEPARATE, second publish (v10, 2027-01-02).** The night's plan is yesterday + D-3 only.
+    v9 folded missing days into it, sized on ~585 invoices/day; at the real ~1,000–1,150 (4–5 chunks a date)
+    the 2026-12-31 plan needed 13 chunks for 12 slots and **published nothing**. Now, once yesterday + D-3
+    land, a spare slot starts **one** missing day (last 7, judged on `invoiceSyncStatus.storedDates` — the
+    stored row's dates, recorded at publish, so no extra 18 MB read) **only if** the slots left fit
+    `ceil(invoices/250)+1`, sized from tonight's own `dateTotals`. On a weekday there is rarely room, and the
+    D-3 recheck fills the day instead; quiet nights catch up. An unfinished catch-up is dropped at the next
+    night's first slot (`isStaleCatchUp`, 6 h), so it can never delay tomorrow's yesterday.
+    `publishedPlan` still names tonight's dates (the digest reads its latest), and **`setStatus` carries the
+    last publish fields forward** so chunk statuses never make a published night look unpublished.
+    ⚠ `SLOT_HOURS_UTC`/`SLOT_MINUTES` mirror the cron schedule — change both together. Harness (real
+    bundle, 1,100 and 600 invoices/day, 7 scenarios incl. the 12-31 replay) not in repo.
   - **`service_role` statement timeout = 60 s** since 2026-12-30 (migration `20261230000001`); it used to
     inherit `authenticator`'s 8 s. Browser `authenticated` stays 8 s (so #43's browser write is unchanged).
   - Proven by an end-to-end harness (real bundle, fake Supabase + Zoho, 12 slots): normal night identical to

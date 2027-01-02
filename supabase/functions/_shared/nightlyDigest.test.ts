@@ -823,3 +823,70 @@ describe("Purchase / Move policy flags", () => {
     }
   });
 });
+
+import { parseNodeMemory } from "./nightlyDigest.ts";
+
+// Database memory (2027-01-02). On 2026-12-31 the Micro database crashed mid-save with
+// its 1 GB swap full all morning; nothing in this email could have warned of it.
+describe("database memory — early warning, from the Prometheus metrics endpoint", () => {
+  const MB = 1024 * 1024;
+  const L = (k: string, v: number) =>
+    `node_memory_${k}_bytes{supabase_project_ref="x",service_type="db"} ${v}`;
+  // The real reading on 2027-01-02 07:28 IST, on Small.
+  const METRICS = [
+    "# HELP node_memory_MemTotal_bytes Memory information field MemTotal_bytes.",
+    L("MemTotal", 1835 * MB), L("MemAvailable", 742 * MB),
+    L("SwapTotal", 1024 * MB), L("SwapFree", 513 * MB),
+    L("Committed_AS", 2667 * MB), L("CommitLimit", 1942 * MB),
+    'node_cpu_seconds_total{cpu="0",mode="idle"} 153186.95',
+  ].join("\n");
+
+  it("parses the fields it needs", () => {
+    const m = parseNodeMemory(METRICS)!;
+    expect(Math.round(m.totalMb)).toBe(1835);
+    expect(Math.round(m.availableMb)).toBe(742);
+    expect(Math.round(m.swapUsedPct)).toBe(50);
+  });
+
+  it("returns null for text without the fields (never a made-up reading)", () => {
+    expect(parseNodeMemory("")).toBeNull();
+    expect(parseNodeMemory("<html>502</html>")).toBeNull();
+  });
+
+  const withMem = (swapFreeMb: number | null) => {
+    const i: any = healthy();
+    i.memory = swapFreeMb === null ? null : parseNodeMemory(METRICS.replace(`${513 * MB}`, `${swapFreeMb * MB}`));
+    return assessNight(i);
+  };
+
+  it("half-used swap is reported but stays green (today's reading)", () => {
+    const v = withMem(513);
+    expect(v.level).toBe("green");
+    expect(v.facts.dbMemory.swapUsedPct).toBeCloseTo(49.9, 0);
+    expect(v.flags.some((f: any) => f.key === "dbMemory")).toBe(false);
+  });
+
+  it("amber from 60% swap used", () => {
+    const v = withMem(400);
+    expect(v.level).toBe("amber");
+    expect(v.flags.find((f: any) => f.key === "dbMemory").detail).toMatch(/61% of swap/);
+  });
+
+  // The crash morning: swap ~full.
+  it("red from 90% swap used", () => {
+    const v = withMem(50);
+    expect(v.level).toBe("red");
+    expect(renderDigest(v).subject).toContain("database memory");
+  });
+
+  // A watchdog for the database must not go red because the watchdog's own probe failed.
+  it("an unreadable reading never raises the level", () => {
+    const v = withMem(null);
+    expect(v.level).toBe("green");
+    expect(renderDigest(v).text).toContain("database memory: unreadable");
+  });
+
+  it("renders one plain line on a healthy morning", () => {
+    expect(renderDigest(withMem(513)).text).toMatch(/database memory: swap 50% used · 742 MB free of 1,835 MB/);
+  });
+});

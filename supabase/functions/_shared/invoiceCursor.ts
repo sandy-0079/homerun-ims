@@ -146,3 +146,63 @@ export function shouldRetryPublish(
 ): boolean {
   return attemptsMade < policy.maxAttempts && elapsedMs < policy.startBudgetMs;
 }
+
+// ── Catch-up is a SEPARATE, second publish (2027-01-02) ─────────────────────────
+//
+// WHY. Until this, missing days were folded into the night's plan
+// ([yesterday, D-3, gap, gap]) and everything published together, at the end. Sized
+// on ~585 invoices/day, that looked like ~3 spare slots. Real volume is ~1,000–1,150
+// (4–5 chunks a date), so yesterday + D-3 alone take 8–10 of the 12 slots. On
+// 2026-12-31 a three-date plan needed 13 chunks, ran out at 12, and published
+// NOTHING: the morning's Min/Max ran on demand three days old.
+//
+// NOW. The night pulls and publishes yesterday + D-3 exactly as before. Only after
+// that lands do the spare slots try ONE missing day, as its own publish, and only if
+// the slots left can plausibly finish it. A catch-up that cannot finish is discarded
+// before the next night, so it can never sit in front of tomorrow's yesterday.
+
+// Cron slots (UTC hour × minute) strictly after `nowMs`, on the same UTC day.
+// Mirrors the `invoices-sync-window` schedule; keep the two in step.
+export function slotsLeftAfter(nowMs: number, hoursUtc: number[], minutes: number[]): number {
+  const day = new Date(nowMs);
+  let n = 0;
+  for (const h of hoursUtc) {
+    for (const m of minutes) {
+      const t = Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), h, m);
+      if (t > nowMs) n++;
+    }
+  }
+  return n;
+}
+
+// The one missing day to catch up now, or null (with why) if none should start.
+// `estInvoices` is a per-date invoice estimate taken from tonight's own pull (the
+// larger date), so the sizing follows real volume instead of a written-down figure.
+export function pickCatchUpDate(opts: {
+  storedDates: Iterable<string> | null;
+  yesterday: string;
+  exclude: string[];
+  lookbackDays: number;
+  notBefore: string;
+  slotsLeft: number;
+  estInvoices: number;
+  chunkSize: number;
+  marginSlots: number;
+}): { date: string | null; reason: string; slotsNeeded?: number } {
+  if (!opts.storedDates) return { date: null, reason: "stored_dates_unknown" };
+  const [date] = missingRecentDates(opts.storedDates, opts.yesterday, {
+    lookbackDays: opts.lookbackDays, max: 1, notBefore: opts.notBefore, exclude: opts.exclude,
+  });
+  if (!date) return { date: null, reason: "no_gaps" };
+  const slotsNeeded = Math.max(1, Math.ceil(opts.estInvoices / opts.chunkSize)) + opts.marginSlots;
+  if (opts.slotsLeft < slotsNeeded) return { date: null, reason: "not_enough_slots", slotsNeeded };
+  return { date, reason: "ok", slotsNeeded };
+}
+
+// A catch-up pull older than `maxAgeMs` is from a previous night: drop it so it
+// cannot delay this night's yesterday. A base pull is never dropped here.
+export function isStaleCatchUp(c: { kind?: string; startedAt?: string | null }, nowMs: number, maxAgeMs: number): boolean {
+  if (c.kind !== "gap") return false;
+  const t = c.startedAt ? Date.parse(c.startedAt) : NaN;
+  return !Number.isFinite(t) || nowMs - t > maxAgeMs;
+}
