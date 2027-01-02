@@ -59,7 +59,7 @@ describe("renderDigestHtml — green morning", () => {
   // the first preview. The container must be fluid with a max width.
   it("has no fixed-width container", () => {
     expect(html).not.toMatch(/<table[^>]*\swidth="(600|760)"/);
-    expect(html).toContain("max-width:760px");
+    expect(html).toContain("max-width:1240px");
   });
 });
 

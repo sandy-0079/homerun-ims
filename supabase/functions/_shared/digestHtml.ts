@@ -230,16 +230,22 @@ export function renderDigestHtml(v: Verdict, ctx: Ctx, subject: string): { html:
     : "";
 
   const sec = (inner: string, pad = "0 24px 22px") => `<tr><td style="padding:${pad}">${inner}</td></tr>`;
+  // ⚠ TWO COLUMNS THAT WRAP, NO MEDIA QUERY (2027-01-02, owner: use the width on web).
+  // Two inline-blocks, each width:100% capped by max-width: side by side when the
+  // reading pane is wide enough (~1200px), stacked on a phone in the same order as
+  // before (table, then system + worth a look). font-size:0 on the parent removes the
+  // gap inline-blocks leave between them. Clients that ignore max-width (desktop
+  // Outlook) simply stack, which is the phone layout.
+  const col = (inner: string, max: number) => `<div style="display:inline-block;vertical-align:top;width:100%;max-width:${max}px;font-size:14px;text-align:left"><div style="padding:0 12px 22px">${inner}</div></div>`;
+  const right = label("System") + system + (worth ? `<div style="height:22px"></div>${worth}` : "");
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>${esc(subject)}</title></head>
 <body style="margin:0;padding:0;background:#ffffff;font-family:Inter,Segoe UI,Helvetica,Arial,sans-serif;color:${C.ink}">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#ffffff"><tr><td align="center" style="padding:0">
-<table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;max-width:760px;background:#ffffff">
+<table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;max-width:1240px;background:#ffffff">
 ${banner}
 ${sec(label("The night") + `<div>${night}</div>`, "18px 24px 14px")}
 ${wid}
-${sec(table)}
-${sec(label("System") + system)}
-${worth ? sec(worth) : ""}
+<tr><td style="padding:0 12px;font-size:0;text-align:left">${col(table, 680)}${col(right, 520)}</td></tr>
 <tr><td style="border-top:1px solid ${C.line};padding:14px 24px;font-size:12px;color:${C.mute}">No email by 06:40 = the watchdog itself is down. Lists are attached as CSV.</td></tr>
 </table></td></tr></table></body></html>`;
   return { html, attachments };
