@@ -128,19 +128,21 @@ export function worthALook(v: Verdict, ctx: Ctx): Item[] {
   return items;
 }
 
-// ── Layout C (owner's pick, 2027-01-02): one city COMPARISON TABLE ────────────
+// ── Layout C, compact (owner's picks, 2027-01-02) ──────────────────────────────
+// One column capped at 960px: banner (with the DB memory chip) → nightly crons →
+// the city comparison table → worth a look. Same order on phone and web.
 // Why a table: the first layout (2×2 cards in a fixed 600px card) was squeezed by
-// the Gmail iPhone app (wrapped values, overlapping bars, a crushed memory card)
-// and left wide empty margins on a Mac. A plain table renders the same everywhere.
+// the Gmail iPhone app and left wide empty margins on a Mac. A plain table renders
+// the same everywhere.
 // ⚠ No `width="…"` attribute on the container: Gmail's app shrinks a fixed-width
-// table to fit, which is exactly what broke. `width:100%; max-width:760px` instead.
+// table to fit, which is exactly what broke. `width:100%; max-width` instead.
 const label = (t: string) => `<div style="font-size:11px;font-weight:600;letter-spacing:0.08em;color:${C.mute};text-transform:uppercase;margin:0 0 10px">${esc(t)}</div>`;
 
 function pill(state: "ok" | "bad" | "warn" | "idle", name: string, sub: string) {
   const bg = { ok: "#dcfce7", bad: "#fee2e2", warn: "#fef3c7", idle: "#f3f4f6" }[state];
   const fg = { ok: C.greenDark, bad: C.redDark, warn: C.amber, idle: "#4b5563" }[state];
   const mark = { ok: "✓", bad: "✕", warn: "!", idle: "→" }[state];
-  return `<span style="display:inline-block;background:${bg};color:${fg};border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600;margin:0 6px 8px 0;white-space:nowrap">${mark} ${esc(name)} <span style="font-weight:400;color:${state === "ok" || state === "idle" ? C.mute : fg}">${esc(sub)}</span></span>`;
+  return `<span style="display:inline-block;background:${bg};color:${fg};border-radius:999px;padding:5px 11px;font-size:13px;font-weight:600;margin:0 6px 8px 0;white-space:nowrap">${mark} ${esc(name)} <span style="font-weight:400;color:${state === "ok" || state === "idle" ? C.mute : fg}">${esc(sub)}</span></span>`;
 }
 
 const IMPACT: Record<string, string> = {
@@ -152,8 +154,9 @@ const IMPACT: Record<string, string> = {
 const TITLE: Record<string, string> = {
   invoices: "Invoices didn't land", catalogue: "Catalogue didn't sync", floors: "Floors didn't sync", engine: "Min/Max run didn't land",
 };
-const small = (t: string, color: string = C.mute, bold = false) => `<br><span style="font-size:12px;color:${color};font-weight:${bold ? 600 : 400}">${t}</span>`;
-const delta = (d: number | null) => d === null ? "" : small(lakhMove(d), d >= 0 ? C.greenDark : C.redDark, true);
+// Secondary detail on the SAME line (compact on web); it wraps under on a phone.
+const aside = (t: string, color: string = C.mute, bold = false) => ` <span style="font-size:12px;color:${color};font-weight:${bold ? 600 : 400};white-space:nowrap">${t}</span>`;
+const delta = (d: number | null) => d === null ? "" : aside(lakhMove(d), d >= 0 ? C.greenDark : C.redDark, true);
 const signed = (a: number, r: number) => (a || r ? `+${a} / −${r}` : "±0");
 
 export function renderDigestHtml(v: Verdict, ctx: Ctx, subject: string): { html: string; attachments: Attachment[] } {
@@ -162,15 +165,22 @@ export function renderDigestHtml(v: Verdict, ctx: Ctx, subject: string): { html:
   const chk = (k: string) => v.checks.find((c) => c.key === k)!;
   const st = (k: string): "ok" | "bad" | "warn" => (chk(k).level === "green" ? "ok" : chk(k).level === "red" ? "bad" : "warn");
 
-  // Banner
+  // Banner, with the DB memory chip (moved here from its own card, owner 2027-01-02)
   const title = v.level === "green" ? "All good last night"
     : bad.length === 1 ? TITLE[bad[0].key] ?? `${bad[0].label} needs attention`
     : bad.length > 1 ? `${bad.length} steps need attention` : "Ran fine, but worth a look";
   const lagDays = v.facts.demandThrough ? Math.round((Date.parse(v.today) - Date.parse(v.facts.demandThrough)) / 86_400_000) : null;
   const sub = `Min/Max on demand through ${esc(dayLabel(v.facts.demandThrough))}${lagDays && lagDays > 1 ? ` (${lagDays} days old)` : ""} · ${esc(dayLabel(istDate(ctx.now)))}, 06:30`;
-  const banner = `<tr><td style="background:${BANNER[v.level]};color:#ffffff;padding:20px 24px"><div style="font-size:22px;font-weight:700;color:#ffffff">${esc(title)}</div><div style="font-size:14px;color:#ffffff;opacity:0.92;margin-top:2px">${sub}</div></td></tr>`;
+  const m = v.facts.dbMemory;
+  const mp = m ? Math.round(m.swapUsedPct) : null;
+  const mDot = mp === null ? C.grey : mp >= 90 ? C.red : mp >= 60 ? C.amber : C.green;
+  const mText = mp === null ? "DB memory unreadable" : `DB memory ${mp}%${mp >= 90 ? " · upgrade now" : mp >= 60 ? " · rising" : ""}`;
+  const chip = `<span style="display:inline-block;background:#ffffff;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600;color:${mp !== null && mp >= 60 ? (mp >= 90 ? C.redDark : C.amber) : C.ink};white-space:nowrap" title="${m ? `${fmt(Math.round(m.availableMb))} MB free of ${fmt(Math.round(m.totalMb))} MB · overflow (swap) used; amber at 60%, red at 90%` : ""}"><span style="display:inline-block;width:8px;height:8px;border-radius:4px;background:${mDot};margin-right:6px;vertical-align:1px"></span>${esc(mText)}</span>`;
+  const banner = `<tr><td style="background:${BANNER[v.level]};padding:18px 24px;font-size:0">`
+    + `<div style="display:inline-block;vertical-align:middle;width:100%;max-width:640px;font-size:14px"><div style="font-size:22px;font-weight:700;color:#ffffff">${esc(title)}</div><div style="font-size:14px;color:#ffffff;opacity:0.92;margin-top:2px">${sub}</div></div>`
+    + `<div style="display:inline-block;vertical-align:middle;width:100%;max-width:264px;font-size:14px;padding-top:8px;text-align:right">${chip}</div></td></tr>`;
 
-  // The night, as wrapping pills
+  // Nightly crons, as wrapping pills
   const inv = st("invoices");
   const eng = st("engine");
   const night = [
@@ -182,11 +192,11 @@ export function renderDigestHtml(v: Verdict, ctx: Ctx, subject: string): { html:
   ].join("");
 
   // What / Impact / Do — only when a stage failed
-  const wid = bad.length ? `<tr><td style="padding:0 24px 18px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:${C.redBg};border-radius:10px"><tr><td style="padding:14px 16px;font-size:14px;line-height:1.45;color:${C.ink}">${
-    bad.map((c) => `<div style="margin:4px 0"><b style="color:${C.redDark}">What</b>&nbsp; ${esc(c.label)}: ${esc(c.detail)}</div><div style="margin:4px 0"><b style="color:${C.redDark}">Impact</b>&nbsp; ${esc(IMPACT[c.key] ?? "")}</div><div style="margin:4px 0"><b style="color:${C.redDark}">Do</b>&nbsp; ${esc(c.remedy)}</div>`).join(`<div style="height:8px"></div>`)
+  const wid = bad.length ? `<tr><td style="padding:0 24px 16px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:${C.redBg};border-radius:10px"><tr><td style="padding:12px 16px;font-size:14px;line-height:1.45;color:${C.ink}">${
+    bad.map((c) => `<div style="margin:3px 0"><b style="color:${C.redDark}">What</b>&nbsp; ${esc(c.label)}: ${esc(c.detail)}</div><div style="margin:3px 0"><b style="color:${C.redDark}">Impact</b>&nbsp; ${esc(IMPACT[c.key] ?? "")}</div><div style="margin:3px 0"><b style="color:${C.redDark}">Do</b>&nbsp; ${esc(c.remedy)}</div>`).join(`<div style="height:8px"></div>`)
   }</td></tr></table></td></tr>` : "";
 
-  // City comparison table
+  // City comparison table (compact)
   const stale = inv !== "ok";
   const iv = v.facts.invValue, d = v.facts.invValueDelta;
   const h = f?.hyd?.ok ? f.hyd : null;
@@ -194,59 +204,55 @@ export function renderDigestHtml(v: Verdict, ctx: Ctx, subject: string): { html:
   const blrRows = n(v.facts.invoiceRows) !== null && hydRows !== null ? (v.facts.invoiceRows as number) - hydRows : v.facts.invoiceRows;
   const hd = h?.invValue && ctx.hydPrev ? h.invValue.max - ctx.hydPrev.hydMax : null;
   const p = f?.policy;
-  const share = (city: "blr" | "hyd", k: "purchaseOn" | "moveOn") => p ? `${pct(p[city][k], p.active)}%${small(fmt(p[city][k]))}` : "—";
+  const share = (city: "blr" | "hyd", k: "purchaseOn" | "moveOn") => p ? `${pct(p[city][k], p.active)}%${aside(fmt(p[city][k]))}` : "—";
   const demand = (rows: number | null) => stale
-    ? `<span style="color:${C.redDark}">to ${esc(dayLabel(v.facts.demandThrough))}</span>${small(`${lagDays ?? "?"} days old`, C.redDark, true)}`
-    : `to ${esc(dayLabel(v.facts.demandThrough))}${small(`${fmt(rows)} lines`)}`;
+    ? `<span style="color:${C.redDark}">to ${esc(dayLabel(v.facts.demandThrough))}</span>${aside(`${lagDays ?? "?"} days old`, C.redDark, true)}`
+    : `to ${esc(dayLabel(v.facts.demandThrough))}${aside(`${fmt(rows)} lines`)}`;
+  const hold = f?.holding && !f.holding.error ? f.holding : null;
+  const stockCell = (c: "blr" | "hyd") => hold ? cr(hold[c].stockValue) : "—";
+  const dohCell = (c: "blr" | "hyd", maxValue: number | null) => {
+    if (!hold || hold[c].doh === null) return "—";
+    const maxDays = maxValue && hold[c].dailySales > 0 ? Math.round(maxValue / hold[c].dailySales) : null;
+    return `${Math.round(hold[c].doh)} days${maxDays !== null ? aside(`Max plans ${maxDays}`) : ""}`;
+  };
   const rows: [string, string, string][] = [
-    [`Inventory value (Max)${small("▲▼ vs yesterday")}`, iv ? `${cr(iv.max)}${delta(d ? d.absMax : null)}` : "—", h?.invValue ? `${cr(h.invValue.max)}${delta(hd)}` : "—"],
+    ["Stock on hand (at cost)", stockCell("blr"), stockCell("hyd")],
+    ["Days of holding", dohCell("blr", iv?.max ?? null), dohCell("hyd", h?.invValue?.max ?? null)],
+    ["Inventory value (Max)", iv ? `${cr(iv.max)}${delta(d ? d.absMax : null)}` : "—", h?.invValue ? `${cr(h.invValue.max)}${delta(hd)}` : "—"],
     ["Inventory value (Min)", iv ? cr(iv.min) : "—", h?.invValue ? cr(h.invValue.min) : "—"],
     ["SKUs with Min/Max",
-      `${fmt(v.facts.targets)}${v.facts.targetsAdded === null ? "" : small(signed(v.facts.targetsAdded, v.facts.targetsRemoved ?? 0))}`,
-      h ? `${fmt(h.withTargets)}${small(f.firstReading ? "first reading" : signed(h.added.length, h.removed.length))}` : "—"],
+      `${fmt(v.facts.targets)}${v.facts.targetsAdded === null ? "" : aside(signed(v.facts.targetsAdded, v.facts.targetsRemoved ?? 0))}`,
+      h ? `${fmt(h.withTargets)}${aside(f.firstReading ? "first reading" : signed(h.added.length, h.removed.length))}` : "—"],
     ["Demand data", demand(blrRows), h ? demand(hydRows) : "—"],
     ["Purchase ON", share("blr", "purchaseOn"), share("hyd", "purchaseOn")],
     ["Move ON", share("blr", "moveOn"), share("hyd", "moveOn")],
-    ["Floors", fmt(v.facts.floors), h ? `${fmt(h.floors)}${h.floorsOnly ? small("floors only") : ""}` : "—"],
+    ["Floors", fmt(v.facts.floors), h ? `${fmt(h.floors)}${h.floorsOnly ? aside("floors only") : ""}` : "—"],
     ["Stock synced", f?.stock?.blr ? esc(hm(f.stock.blr)) : "—", f?.stock?.hyd ? esc(hm(f.stock.hyd)) : "—"],
   ];
-  const cell = (x: string, first = false) => `<td valign="top" style="padding:10px 0 10px ${first ? 0 : 12}px;border-top:1px solid ${C.line};text-align:${first ? "left" : "right"};font-size:${first ? 13 : 15}px;color:${first ? C.mute : C.ink};font-weight:${first ? 400 : 600}">${x}</td>`;
-  const th = (t: string) => `<th style="text-align:right;font-size:11px;letter-spacing:0.08em;color:${C.mute};font-weight:600;padding:0 0 8px 12px">${t}</th>`;
-  const table = `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse"><tr><th style="padding:0 0 8px"></th>${th("BANGALORE")}${th("HYDERABAD")}</tr>${
-    rows.map(([a, b, c]) => `<tr>${cell(a, true)}${cell(b)}${cell(c)}</tr>`).join("")
-  }</table>${f ? "" : `<div style="font-size:12px;color:${C.mute};margin-top:8px">Hyderabad and Purchase/Move weren't computed by last night's Min/Max run.</div>`}`;
+  const cell = (x: string, first = false) => `<td valign="top" style="padding:7px 0 7px ${first ? 0 : 12}px;border-top:1px solid ${C.line};text-align:${first ? "left" : "right"};font-size:${first ? 13 : 14}px;line-height:1.35;color:${first ? C.mute : C.ink};font-weight:${first ? 400 : 600}">${x}</td>`;
+  const th = (t: string) => `<th style="text-align:right;font-size:11px;letter-spacing:0.08em;color:${C.mute};font-weight:600;padding:0 0 6px 12px">${t}</th>`;
+  const table = `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse"><tr><th style="padding:0 0 6px"></th>${th("BANGALORE")}${th("HYDERABAD")}</tr>${
+    rows.map(([a, b, c]) => `<tr>${cell(esc(a), true)}${cell(b)}${cell(c)}</tr>`).join("")
+  }</table>${f ? "" : `<div style="font-size:12px;color:${C.mute};margin-top:8px">Hyderabad, stock and Purchase/Move weren't computed by last night's Min/Max run.</div>`}`;
 
-  // System (stacked, so a phone cannot crush it)
-  const m = v.facts.dbMemory;
-  const mp = m ? Math.round(m.swapUsedPct) : null;
-  const mColor = mp === null ? C.grey : mp >= 90 ? C.red : mp >= 60 ? C.amber : C.green;
-  const system = `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:${C.card};border-radius:10px"><tr><td style="padding:14px 16px"><div style="font-size:12px;color:${C.mute}">Database memory</div><div style="font-size:22px;font-weight:700;color:${mp !== null && mp >= 90 ? C.redDark : C.ink};margin:2px 0 8px">${mp === null ? "—" : `${mp}%`} <span style="font-size:13px;font-weight:400;color:${C.mute}">overflow used${m ? ` · ${fmt(Math.round(m.availableMb))} MB free` : ""}</span></div><div style="height:8px;border-radius:4px;background:${C.line}"><div style="height:8px;border-radius:4px;background:${mColor};width:${mp ?? 0}%"></div></div><div style="font-size:12px;color:${C.mute};margin-top:6px">${m ? "amber at 60% · red at 90%" : "unreadable this morning"}</div></td></tr></table>`;
-
-  // Worth a look
+  // Worth a look (bottom, full width)
   const items = worthALook(v, ctx);
   const attachments = items.map((i) => i.file).filter((x): x is Attachment => !!x);
   const worth = items.length
-    ? label("Worth a look") + items.map((i) => `<table role="presentation" cellspacing="0" cellpadding="0" style="margin:6px 0"><tr><td valign="top" style="padding:7px 10px 0 0"><div style="width:8px;height:8px;border-radius:4px;background:${i.dot}"></div></td><td style="font-size:14px;line-height:1.45;color:${C.ink}">${i.html}${i.file ? ` <span style="color:#1d4ed8;font-weight:600;white-space:nowrap">See ${esc(i.file.name)}</span>` : ""}</td></tr></table>`).join("")
+    ? label("Worth a look") + items.map((i) => `<table role="presentation" cellspacing="0" cellpadding="0" style="margin:5px 0"><tr><td valign="top" style="padding:7px 10px 0 0"><div style="width:8px;height:8px;border-radius:4px;background:${i.dot}"></div></td><td style="font-size:14px;line-height:1.45;color:${C.ink}">${i.html}${i.file ? ` <span style="color:#1d4ed8;font-weight:600;white-space:nowrap">See ${esc(i.file.name)}</span>` : ""}</td></tr></table>`).join("")
     : "";
 
-  const sec = (inner: string, pad = "0 24px 22px") => `<tr><td style="padding:${pad}">${inner}</td></tr>`;
-  // ⚠ TWO COLUMNS THAT WRAP, NO MEDIA QUERY (2027-01-02, owner: use the width on web).
-  // Two inline-blocks, each width:100% capped by max-width: side by side when the
-  // reading pane is wide enough (~1200px), stacked on a phone in the same order as
-  // before (table, then system + worth a look). font-size:0 on the parent removes the
-  // gap inline-blocks leave between them. Clients that ignore max-width (desktop
-  // Outlook) simply stack, which is the phone layout.
-  const col = (inner: string, max: number) => `<div style="display:inline-block;vertical-align:top;width:100%;max-width:${max}px;font-size:14px;text-align:left"><div style="padding:0 12px 22px">${inner}</div></div>`;
-  const right = label("System") + system + (worth ? `<div style="height:22px"></div>${worth}` : "");
+  const sec = (inner: string, pad = "0 24px 20px") => `<tr><td style="padding:${pad}">${inner}</td></tr>`;
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>${esc(subject)}</title></head>
 <body style="margin:0;padding:0;background:#ffffff;font-family:Inter,Segoe UI,Helvetica,Arial,sans-serif;color:${C.ink}">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#ffffff"><tr><td align="center" style="padding:0">
-<table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;max-width:1240px;background:#ffffff">
+<table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;max-width:960px;background:#ffffff;text-align:left">
 ${banner}
-${sec(label("The night") + `<div>${night}</div>`, "18px 24px 14px")}
+${sec(label("Nightly crons") + `<div>${night}</div>`, "16px 24px 10px")}
 ${wid}
-<tr><td style="padding:0 12px;font-size:0;text-align:left">${col(table, 680)}${col(right, 520)}</td></tr>
-<tr><td style="border-top:1px solid ${C.line};padding:14px 24px;font-size:12px;color:${C.mute}">No email by 06:40 = the watchdog itself is down. Lists are attached as CSV.</td></tr>
+${sec(table)}
+${worth ? sec(worth) : ""}
+<tr><td style="border-top:1px solid ${C.line};padding:12px 24px;font-size:12px;line-height:1.5;color:${C.mute}">Days of holding = stock on hand at cost ÷ average daily sales at cost over the last 14 days. Lists are attached as CSV. No email by 06:40 = the watchdog itself is down.</td></tr>
 </table></td></tr></table></body></html>`;
   return { html, attachments };
 }

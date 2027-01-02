@@ -108,3 +108,31 @@ describe("buildNightlyFacts — the day's baseline", () => {
     expect(istDay(Date.parse("2027-01-01T19:00:00Z"))).toBe("2027-01-02");
   });
 });
+
+import { holdingFacts } from "./nightlyFacts.js";
+
+describe("holdingFacts — days of holding at cost", () => {
+  const price = { A: 100, B: 50 };
+  const stock = { A: { DC: { stock_on_hand: 10 }, DS01: { stock_on_hand: -3 }, HYDS01: { stock_on_hand: 4 } }, B: { DS02: { stock_on_hand: 2 } }, X: { DS01: { stock_on_hand: 7 } } };
+  const inv = [];
+  for (let d = 1; d <= 20; d++) {
+    const date = `2026-12-${String(d).padStart(2, "0")}`;
+    inv.push({ date, sku: "A", ds: "DS01", qty: 1 }, { date, sku: "A", ds: "HYDS01", qty: d <= 6 ? 9 : 1 }, { date, sku: "X", ds: "DS01", qty: 5 });
+  }
+  const h = holdingFacts(stock, price, inv, 14);
+  it("values stock at cost; negative stock counts as zero; unpriced units reported", () => {
+    expect(h.blr.stockValue).toBe(10 * 100 + 2 * 50);
+    expect(h.hyd.stockValue).toBe(400);
+    expect(h.blr.unpricedUnits).toBe(7);
+  });
+  it("uses the last 14 dates only, at cost", () => {
+    expect(h.blr.dailySales).toBe(100);  // 1 unit × ₹100 a day
+    expect(h.hyd.dailySales).toBe(100);  // the 9-unit days are outside the window
+    expect(h.blr.doh).toBe(11);          // 1,100 ÷ 100
+    expect(h.hyd.doh).toBe(4);
+    expect(h.through).toBe("2026-12-20");
+  });
+  it("no sales → no days figure, never a division by zero", () => {
+    expect(holdingFacts(stock, price, [], 14).blr.doh).toBeNull();
+  });
+});

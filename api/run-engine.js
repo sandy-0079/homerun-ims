@@ -48,7 +48,7 @@ import { computeInvValue } from "../src/invValue.js";
 import { runHydEngine } from "../src/hyd/hydEngine.js";
 import { buildHydParamsFromBangalore, mergeHydParams, buildHydPlywoodFromBangalore, isFloorsOnly } from "../src/hyd/hydParams.js";
 import { HYD_DS_LIST, hydRowsOnly } from "../src/city.js";
-import { buildNightlyFacts } from "../src/nightlyFacts.js";
+import { buildNightlyFacts, holdingFacts } from "../src/nightlyFacts.js";
 
 const LIVE_ROW = "toTargets";
 const SHADOW_ROW = "toTargets_shadow";
@@ -307,6 +307,10 @@ export default async function handler(req, res) {
       const per = team?.stockUploadedAtPerDS ?? {};
       const blrTimes = [...liveDsList(params), "DC"].map((ds) => per[ds]).filter(Boolean).sort();
       facts.stock = { blr: blrTimes[0] ?? null, hyd: per.HYDS01 ?? null };
+      // Days of holding (stock at cost ÷ 14-day daily sales at cost). Its own try: a
+      // failure here costs the email two rows, nothing else.
+      try { facts.holding = holdingFacts(team?.stockData ?? {}, team?.priceData ?? {}, invoiceData, 14); }
+      catch (e) { facts.holding = { error: String(e) }; }
       facts.engineCommit = engineCommit;
       facts.ms = Date.now() - tFacts;
       if (mode === "live") {

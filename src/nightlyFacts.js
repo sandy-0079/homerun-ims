@@ -190,3 +190,54 @@ export function buildNightlyFacts(i) {
 
   return { facts, snapshot: { day: today, current, baseline } };
 }
+
+/**
+ * Days of holding per city (2027-01-02, owner-approved): stock on hand at cost ÷
+ * average daily sales at cost over the last `days` invoice dates.
+ *
+ * ⚠ COST ON BOTH SIDES. Invoice rows carry quantity, not selling price, so sales are
+ * valued at purchase price (cost of goods sold) — the same basis as the stock, which
+ * makes the ratio like-for-like.
+ * ⚠ 14 DAYS, NOT 15: two whole weeks, so every weekday counts once and the figure
+ * does not wobble with an extra Sunday. Short also suits a growing store (Hyderabad).
+ * Negative stock (the internal stock tool stores it as-is) counts as 0. A SKU with no
+ * price is left out of BOTH sides and its units are reported.
+ */
+export function holdingFacts(stockData, priceData, invoiceData, days = 14) {
+  const cityOf = (ds) => (ds === "HYDS01" ? "hyd" : "blr");
+  const priceOf = (sku) => {
+    const p = priceData?.[sku];
+    const v = p && typeof p === "object" ? p.price ?? p.purchasePrice : p;
+    return Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0;
+  };
+  const out = {
+    windowDays: days, through: null,
+    blr: { stockValue: 0, dailySales: 0, unpricedUnits: 0 },
+    hyd: { stockValue: 0, dailySales: 0, unpricedUnits: 0 },
+  };
+  for (const [sku, byDs] of Object.entries(stockData || {})) {
+    const p = priceOf(sku);
+    for (const [ds, v] of Object.entries(byDs || {})) {
+      const q = Math.max(0, Number(v?.stock_on_hand) || 0);
+      if (!q) continue;
+      if (p) out[cityOf(ds)].stockValue += q * p;
+      else out[cityOf(ds)].unpricedUnits += q;
+    }
+  }
+  const dates = [...new Set((invoiceData || []).map((r) => r.date))].sort();
+  const win = new Set(dates.slice(-days));
+  out.through = dates.at(-1) ?? null;
+  const sales = { blr: 0, hyd: 0 };
+  for (const r of invoiceData || []) {
+    if (!win.has(r.date)) continue;
+    const p = priceOf(r.sku);
+    if (p) sales[cityOf(r.ds)] += (Number(r.qty) || 0) * p;
+  }
+  const n = Math.min(days, dates.length) || 1;
+  for (const c of ["blr", "hyd"]) {
+    out[c].stockValue = Math.round(out[c].stockValue);
+    out[c].dailySales = Math.round(sales[c] / n);
+    out[c].doh = out[c].dailySales > 0 ? +(out[c].stockValue / out[c].dailySales).toFixed(1) : null;
+  }
+  return out;
+}

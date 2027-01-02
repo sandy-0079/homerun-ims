@@ -59,7 +59,7 @@ describe("renderDigestHtml — green morning", () => {
   // the first preview. The container must be fluid with a max width.
   it("has no fixed-width container", () => {
     expect(html).not.toMatch(/<table[^>]*\swidth="(600|760)"/);
-    expect(html).toContain("max-width:1240px");
+    expect(html).toContain("max-width:960px");
   });
 });
 
@@ -114,5 +114,36 @@ describe("worthALook", () => {
 describe("toCsv", () => {
   it("quotes commas, quotes and newlines", () => {
     expect(toCsv(["a"], [["x,y"], ['he said "hi"'], ["l1\nl2"]])).toBe('a\r\n"x,y"\r\n"he said ""hi"""\r\n"l1\nl2"\r\n');
+  });
+});
+
+describe("renderDigestHtml — days of holding + memory chip", () => {
+  const holding = { windowDays: 14, through: "2027-01-01",
+    blr: { stockValue: 157924671, dailySales: 4985149, unpricedUnits: 613, doh: 31.7 },
+    hyd: { stockValue: 12893379, dailySales: 246929, unpricedUnits: 0, doh: 52.2 } };
+  it("shows stock at cost and days of holding, with the days the Max plans", () => {
+    const { html } = render(input(), facts({ holding }));
+    expect(html).toContain("Stock on hand (at cost)");
+    expect(html).toContain("₹15.79 Cr");
+    expect(html).toContain("32 days");
+    expect(html).toContain("Max plans 24"); // 117,952,375 ÷ 4,985,149
+    expect(html).toContain("52 days");
+    expect(html).toContain("Max plans 32"); // 7,942,714 ÷ 246,929
+  });
+  it("a failed holding computation shows dashes, never breaks the email", () => {
+    const { html } = render(input(), facts({ holding: { error: "boom" } }));
+    expect(html).toContain("Days of holding");
+    expect(html).toContain("All good last night");
+  });
+  it("memory chip: green text normally, amber label from 60%", () => {
+    const i: any = input();
+    i.memory = { totalMb: 1835, availableMb: 400, swapTotalMb: 1024, swapUsedPct: 65 };
+    const { html } = render(i, facts());
+    expect(html).toContain("DB memory 65% · rising");
+    const { html: h2 } = render(input(), facts());
+    expect(h2).toContain("DB memory unreadable");
+  });
+  it("calls the pills Nightly crons", () => {
+    expect(render(input(), facts()).html).toContain("Nightly crons");
   });
 });
